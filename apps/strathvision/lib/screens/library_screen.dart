@@ -4,7 +4,10 @@ import 'package:uuid/uuid.dart';
 
 import 'dart:io';
 
-import 'package:analysis_engine/analysis_engine.dart' show PackDefinition, Profile;
+import 'dart:convert';
+
+import 'package:analysis_engine/analysis_engine.dart'
+    show DriftPoint, PackDefinition, Profile, summarizeDrift;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -20,7 +23,11 @@ import '../profiles/profile_export.dart';
 import '../workbench/claude_compiler.dart';
 import '../workbench/workbench_controller.dart';
 import 'profile_builder_screen.dart';
+import '../profiles/inbox.dart';
+import '../profiles/package_exchange.dart';
+import '../profiles/profile_health.dart';
 import '../workbench/carne_controller.dart';
+import 'drift_screen.dart';
 import 'carne_screen.dart';
 import 'workbench_screen.dart';
 import 'workspace_route.dart';
@@ -52,6 +59,10 @@ class LibraryScreen extends StatelessWidget {
     this.packs = const [],
     this.workbench,
     this.carne,
+    this.saveFile = savePackageCopy,
+    this.pickFiles = pickAnyFiles,
+    this.pickFolder = pickInboxFolder,
+    this.profileStore,
   });
 
   final AppDatabase db;
@@ -73,6 +84,80 @@ class LibraryScreen extends StatelessWidget {
   /// Builds the CARNE ASADA playground (desktop default when null).
   final CarneFactory? carne;
 
+  /// Saves an exported package wherever the user chooses.
+  final Future<String?> Function(String fileName, List<int> bytes) saveFile;
+
+  /// Picks files for the CARNE ASADA playground.
+  final Future<List<String>> Function() pickFiles;
+
+  /// Picks the shared inbox folder.
+  final Future<String?> Function() pickFolder;
+
+  /// Where imported inbox packages are copied (default: app support).
+  final Future<Directory> Function()? profileStore;
+
+  Future<Directory> _store() async => profileStore != null
+      ? profileStore!()
+      : Directory(p.join((await getApplicationSupportDirectory()).path, 'profiles'));
+
+  /// Export with an explicit choice and a summary before writing
+  /// (DECISIONS.md). Default: coaching profile only.
+  Future<void> _export(BuildContext context, ProfileRow row) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final event = _workbenchFor(row);
+    final attributes = event == null
+        ? const <String>[]
+        : [...event.topAttributes, ...event.moreAttributes];
+    try {
+      final plan = await showDialog<ExportPlan>(
+        context: context,
+        builder: (_) => _ExportDialog(
+            plan: (choice) => planExport(db, row, choice, attributes: attributes)),
+      );
+      if (plan == null) return;
+      final where = await saveFile(plan.fileName, plan.zip());
+      if (where != null) {
+        messenger.showSnackBar(SnackBar(
+            content: Text('Saved ${plan.fileName}. Send it like any file.')));
+      }
+    } on AnalysisError catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _trend(BuildContext context, ProfileRow row) async {
+    final navigator = Navigator.of(context);
+    final rows = await db.comparisonsForProfile(row.profileId);
+    final summary = summarizeDrift([
+      for (final r in rows)
+        DriftPoint.fromResult(r.createdAt, jsonDecode(r.json) as Map<String, Object?>),
+    ]);
+    await navigator.push(MaterialPageRoute<void>(
+      builder: (_) => DriftScreen(
+          title: '${row.coachName} · ${_workbenchFor(row)?.event.label ?? row.eventId}',
+          summary: summary,
+          pack: _workbenchFor(row)),
+    ));
+  }
+
+  Future<void> _setInbox(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final folder = await pickFolder();
+    if (folder == null) return;
+    await db.setSetting(inboxFolderKey, folder);
+    final n = await scanInbox(db, folder, await _store());
+    messenger.showSnackBar(SnackBar(
+        content: Text(n == 0
+            ? 'Inbox set. New packages dropped there will appear here.'
+            : 'Inbox set. Added $n ${n == 1 ? 'package' : 'packages'}.')));
+  }
+
+  Future<List<HealthItem>> _health(ProfileRow row) async {
+    final bundle = await readProfileBundle(row.sourcePath);
+    final n = (await db.comparisonsForProfile(row.profileId)).length;
+    return profileHealth(bundle: bundle, events: PackInfo.all(_packs), comparisons: n);
+  }
+
   CarneFactory get _carne => carne ?? defaultCarne(db);
 
   Future<void> _openCarne(BuildContext context, ProfileRow row, PackInfo pack,
@@ -81,7 +166,10 @@ class LibraryScreen extends StatelessWidget {
     if (!context.mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) =>
-          CarneScreen(controller: controller, title: '${row.coachName} · v${row.version}'),
+          CarneScreen(
+              controller: controller,
+              title: '${row.coachName} · v${row.version}',
+              pickFiles: pickFiles),
     ));
     controller.dispose();
   }
@@ -130,9 +218,20 @@ class LibraryScreen extends StatelessWidget {
     if (path == null) return;
     try {
       final meta = await readProfilePackage(path);
-      await db.saveProfile(meta, path);
-      messenger.showSnackBar(SnackBar(
-          content: Text('Imported ${meta.coachName} · v${meta.version}')));
+      final installed = (await db.allProfiles()).where((r) => r.profileId == meta.profileId);
+      ImportChoice? choice;
+      if (installed.isNotEmpty) {
+        if (!context.mounted) return;
+        choice = await showDialog<ImportChoice>(
+          context: context,
+          builder: (_) => _ImportDialog(
+              name: '${meta.coachName} · v${meta.version}',
+              have: [for (final r in installed) 'v${r.version}']),
+        );
+        if (choice == null) return;
+      }
+      final msg = await applyImport(db, path, meta, choice, _store);
+      messenger.showSnackBar(SnackBar(content: Text(msg)));
     } on AnalysisError catch (e) {
       final problems = (e.details['problems'] as List?)?.cast<String>();
       messenger.showSnackBar(SnackBar(
@@ -224,6 +323,16 @@ class LibraryScreen extends StatelessWidget {
             icon: const Icon(Icons.person_add_alt),
             onPressed: () => _buildProfile(context, pack),
           ),
+          PopupMenuButton<String>(
+            key: const Key('library-menu'),
+            onSelected: (v) {
+              if (v == 'inbox') _setInbox(context);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  key: Key('menu-inbox'), value: 'inbox', child: Text('Inbox folder…')),
+            ],
+          ),
           IconButton(
             key: const Key('import-profile'),
             tooltip: 'Import profile',
@@ -261,6 +370,9 @@ class LibraryScreen extends StatelessWidget {
                   for (final row in profiles)
                     _ProfileTile(
                       profile: row,
+                      health: _health(row),
+                      onTrend: () => _trend(context, row),
+                      onExport: () => _export(context, row),
                       onWorkbench: _workbenchFor(row) == null || _workbench == null
                           ? null
                           : () => _openWorkbench(context, row, _workbenchFor(row)!),
@@ -347,10 +459,19 @@ class _EmptyLibrary extends StatelessWidget {
 }
 
 class _ProfileTile extends StatelessWidget {
-  const _ProfileTile({required this.profile, this.onWorkbench});
+  const _ProfileTile({
+    required this.profile,
+    this.onWorkbench,
+    this.onTrend,
+    this.onExport,
+    this.health,
+  });
 
   final ProfileRow profile;
   final VoidCallback? onWorkbench;
+  final VoidCallback? onTrend;
+  final VoidCallback? onExport;
+  final Future<List<HealthItem>>? health;
 
   @override
   Widget build(BuildContext context) {
@@ -363,17 +484,58 @@ class _ProfileTile extends StatelessWidget {
             : profile.coachName.characters.first.toUpperCase()),
       ),
       title: Text('${profile.coachName} · v${profile.version}'),
-      subtitle: Text(
-        '${profile.packId} / ${profile.eventId}\n'
-        '${profile.sourceClipCount} clips · ${profile.metricCount} metrics · '
-        'schema ${profile.metricSchemaVersion}',
-      ),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          '${profile.packId} / ${profile.eventId}\n'
+          '${profile.sourceClipCount} clips · ${profile.metricCount} metrics · '
+          'schema ${profile.metricSchemaVersion}',
+        ),
+        if (health != null)
+          FutureBuilder<List<HealthItem>>(
+            future: health,
+            builder: (context, snap) {
+              final items = snap.data;
+              if (items == null) return const SizedBox.shrink();
+              final scheme = Theme.of(context).colorScheme;
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(spacing: 10, runSpacing: 2, children: [
+                  for (final h in items)
+                    Row(
+                      key: Key('health-${h.label}'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(h.ok ? Icons.check_circle_outline : Icons.error_outline,
+                            size: 14, color: h.ok ? scheme.primary : scheme.error),
+                        const SizedBox(width: 3),
+                        Text(h.label, style: Theme.of(context).textTheme.bodySmall),
+                      ],
+                    ),
+                ]),
+              );
+            },
+          ),
+      ]),
       isThreeLine: true,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         Chip(
           label: Text(ready ? 'Ready' : 'Not ready'),
           visualDensity: VisualDensity.compact,
         ),
+        if (onTrend != null)
+          IconButton(
+            key: Key('trend-${profile.profileId}-${profile.version}'),
+            tooltip: 'Match trend',
+            icon: const Icon(Icons.show_chart),
+            onPressed: onTrend,
+          ),
+        if (onExport != null)
+          IconButton(
+            key: Key('export-${profile.profileId}-${profile.version}'),
+            tooltip: 'Export package',
+            icon: const Icon(Icons.ios_share),
+            onPressed: onExport,
+          ),
         if (onWorkbench != null && ready)
           IconButton(
             key: Key('workbench-${profile.profileId}-${profile.version}'),
@@ -424,6 +586,7 @@ CarneFactory defaultCarne(AppDatabase db) => (row, pack, wb) async => CarneContr
       analyze: isolateStrokeAnalyzer(pack.analysisPack),
       marks: db.marksForPath,
       phaseLabel: pack.phaseLabel,
+      metricLabel: pack.metricLabel,
       write: (Profile profile, patches, adapters, research) async {
         final support = await getApplicationSupportDirectory();
         final path = await storeProfilePackage(
@@ -433,3 +596,98 @@ CarneFactory defaultCarne(AppDatabase db) => (row, pack, wb) async => CarneContr
         return path;
       },
     );
+
+Future<String?> pickInboxFolder() =>
+    FilePicker.getDirectoryPath(dialogTitle: 'Choose a shared inbox folder');
+
+class _ExportDialog extends StatefulWidget {
+  const _ExportDialog({required this.plan});
+  final Future<ExportPlan> Function(ExportChoice choice) plan;
+
+  @override
+  State<_ExportDialog> createState() => _ExportDialogState();
+}
+
+class _ExportDialogState extends State<_ExportDialog> {
+  ExportChoice _choice = ExportChoice.profileOnly;
+  late Future<ExportPlan> _plan = widget.plan(_choice);
+
+  void _pick(ExportChoice? c) {
+    if (c == null) return;
+    setState(() {
+      _choice = c;
+      _plan = widget.plan(c);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Export package'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          RadioGroup<ExportChoice>(
+            groupValue: _choice,
+            onChanged: _pick,
+            child: Column(children: [
+              for (final c in ExportChoice.values)
+                RadioListTile<ExportChoice>(
+                  key: Key('export-choice-${c.name}'),
+                  contentPadding: EdgeInsets.zero,
+                  value: c,
+                  title: Text(c.label),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          Text('This will write:', style: theme.textTheme.labelLarge),
+          FutureBuilder<ExportPlan>(
+            future: _plan,
+            builder: (context, snap) => snap.data == null
+                ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
+                : Column(
+                    key: const Key('export-summary'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [for (final l in snap.data!.summary) Text('· $l')],
+                  ),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FutureBuilder<ExportPlan>(
+          future: _plan,
+          builder: (context, snap) => FilledButton(
+            key: const Key('export-save'),
+            onPressed: snap.data == null ? null : () => Navigator.pop(context, snap.data),
+            child: const Text('Save'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ImportDialog extends StatelessWidget {
+  const _ImportDialog({required this.name, required this.have});
+  final String name;
+  final List<String> have;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('$name is already here'),
+        content: Text('You have ${have.join(', ')}. Replace removes those; Keep both '
+            'installs it alongside; Merge also brings in its marks and match history.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          for (final c in ImportChoice.values)
+            TextButton(
+              key: Key('import-${c.name}'),
+              onPressed: () => Navigator.pop(context, c),
+              child: Text(c.label),
+            ),
+        ],
+      );
+}

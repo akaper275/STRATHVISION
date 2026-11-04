@@ -3,11 +3,11 @@
 <!-- Machine-updated by scripts/handoff.sh. The fields between the markers are parsed; edit them by hand only if the script can't. -->
 <!-- STATE:BEGIN -->
 owner: claude
-heartbeat: 2026-11-04T15:53:17Z
+heartbeat: 2026-11-04T19:33:41Z
 branch: implementation
 phase: 2 — Dual-Video Workspace
 task: Acceptance: Android real-decoder verification pending
-next: Phase 9: read EXECUTION_PLAN Phase 9 (drift, polish, distribution builds) and start task 1
+next: Wait for builds.yml; human items in Blockers
 <!-- STATE:END -->
 
 ## Phase progress
@@ -15,15 +15,22 @@ next: Phase 9: read EXECUTION_PLAN Phase 9 (drift, polish, distribution builds) 
 | Phase | State |
 |-------|-------|
 | 0 Contracts | done |
-| 1 Project Skeleton | done on Linux + Android emulator (launch, real file-picker import, persistence, navigation). **Open: Windows launch check (human, on a Windows PC)** |
-| 2 Dual-Video Workspace | tasks 1–9 implemented. 49 unit/widget tests plus a real-decoder test passing 3/3 on Linux. **Open: real video on Android** (see Blockers) |
+| 1 Project Skeleton | done on Linux + Android emulator (launch, real file-picker import, persistence, navigation). Windows **release build succeeds in CI**. **Open: launching it on a Windows PC (human): download the `strathvision-windows-x64` artifact, unzip, run `strathvision.exe`** |
+| 2 Dual-Video Workspace | tasks 1–9 implemented. 49 unit/widget tests plus a real-decoder test passing 3/3 on Linux. **Android real video verified**: 3/3 real-decoder tests pass on the emulator using the NVIDIA host GPU, after two fixes (MediaCodec surface output on Android; frame-rate polling) |
 | 3 Analysis Runtime Skeleton | **done**. `packages/analysis_engine` (18 tests), Analyze button and panel (6 app tests), real-decoder Analyze test passes on Linux. Pose, implement and phase stages are stubs behind real interfaces |
 | 4 Profile Builder | **done**. The engine builder (quality, fit, leave-one-out self-consistency, gates, export) has 31 engine tests. The Build a profile screen has 4 app tests. The real-decoder probe test passes on Linux |
 | 5 Style Comparison | **done**. `compare()` and the patch loader have 47 engine tests. The panel shows score, expandable ranked deltas, warnings and the profile picker. Results are stored (DB v3). 68 app tests and 3 Linux real-decoder tests pass |
 | 6 Timber Pack + Specialist Net | **done**. Timber pack (underhand and standing block) as JSON, loaded at runtime. Heads and probes are pack-declared, and the residual head is real (measured error + MLP correction). Engine: 56 tests, including a no-domain-strings scan. App: 71 tests. 3 Linux real-decoder tests pass |
 | 7 Workbench Harness + Adapters | **done**. Harness (probe-only search, pack-declared accept rules, cumulative patches), adapters (`.paw` local logistic models, example-validated compile through Claude over raw HTTP), and a workbench screen that saves vN+1. Inference applies the patch and adapters. Engine: 75 tests. App: 77 tests. 3 Linux real-decoder tests pass. A live Claude compile has not been run: there is no API key on this machine |
 | 8 CARNE ASADA Playground | **done**. Engine: stroke segmentation and `CarneSession` (exact copy, bounded loop, hull, limit, baseline gate, undo, record). App: playground with drop zone, feed, meters, what-did-it-do and undo, saving vN+1 with `carne_asada/`. Phones ignore `carne_asada/` (tested). Engine: 87 tests. App: 80 tests. 3 Linux real-decoder tests pass |
-| 9 | not started |
+| 9 Drift, Polish, Distribution | **done** locally: drift view, health indicators, export/import plus inbox folder, a release APK and a Linux zip built and launched here, and the CI workflow for every target. App: 85 tests. Engine: 90. CI run 41863714173: tests, Android APK, Linux zip and **Windows zip** all succeed. **Android verified on the emulator:** the release APK sideloads and launches, and `integration_test/phone_package_test.dart` shows a laptop-built package (patch, adapters, carne_asada/) importing cleanly and driving inference on the device. **CI run 41875423119: all six jobs pass**: tests, Android APK, and the Linux, Windows and macOS zips, plus the unsigned iOS app (built on `macos-15-intel`; the arm64 runners had no capacity). **Open (human):** launch the Windows zip on a Windows PC, open the macOS zip on a Mac, sign the iOS build ad hoc and install it on an iPhone, and install the APK on a physical phone |
+
+## Desktop end-to-end
+
+`integration_test/app_e2e_test.dart` drives the real app on Linux through every screen: review with real video, sync, 0.25×, step, mirror, marks, undo, Analyze, reopen, Build a profile from 15 clips, compare, trend, export, workbench harness, and CARNE ASADA. It captures real screen grabs and passes. Running it found and fixed three bugs:
+- clips playing with no picture (lazy video controller)
+- the frame-rate race
+- raw metric keys in warnings
 
 ## Blockers / questions for the human
 
@@ -31,15 +38,12 @@ next: Phase 9: read EXECUTION_PLAN Phase 9 (drift, polish, distribution builds) 
 - **The Gurr experiment** (CARNE_ASADA.md "Experiment Integration") needs the Matthew and Daniel Gurr race and training footage, plus a real 3D pose model and implement tracker. The stand-in pose makes any results meaningless.
 
 - **The adapter compiler needs an Anthropic API key on the workbench.** Set `ANTHROPIC_API_KEY`. The default model is `claude-opus-5-5`. The provider and model are a human decision the docs don't make, so confirm or change them. The compile path is unit-tested against the Messages API request and response shape but has not been run live here.
-- **"Import cleanly on phone" is verified only through the shared Dart import path on Linux.** It needs the Android device run (same blocker as Phase 2).
 
 - **Review the timber pack v1** (`apps/strathvision/assets/packs/timber.json`): phases, metrics, weights, attribute names. It is an initial catalog written without a coach. Also review the probe interpretations in DECISIONS.md Phase 6.
 
 - **Confirm the profile-gate defaults** (not blocking; they are pack-overridable): `min_critical_pose_confidence` 0.6 and `self_consistency_threshold` 0.5. Without a per-metric `min_spread`, leave-one-out scores sit around 0.6–0.7 for most footage (DECISIONS.md, Phase 4). Real packs should set `min_spread` per metric.
 
 - **Which 3D pose model?** (needed before real footage gives real metrics, not before Phase 4's synthetic-clip acceptance.) DECISIONS.md requires full-body 3D root-relative pose and a lightweight implement tracker, but doesn't name the models. The engine has `PoseEstimator` / `ImplementTracker` interfaces ready. The human must pick the models and confirm their licences.
-
-- **Phase 2 on Android is not verified.** On this machine's emulator (software GPU) mpv doesn't load or seek video: `time-pos` and `hwdec-current` stay empty. The host-GPU emulator mode hung during boot, and that qemu process (`-gpu host`) is still running, which blocks starting a new emulator. It needs `pkill qemu-system-x86_64` (the agent isn't permitted to kill it). Best fix: connect a physical Android phone with USB debugging and run `apps/strathvision/scripts/run_android_player_test.sh`.
 
 - **Phase 1 Windows acceptance is open.** On a Windows PC: `cd apps/strathvision && flutter run -d windows`, then follow the "Phase 1 manual check" in apps/strathvision/README.md. iOS/macOS builds need a Mac.
 
@@ -53,6 +57,12 @@ next: Phase 9: read EXECUTION_PLAN Phase 9 (drift, polish, distribution builds) 
 ## Log
 
 <!-- newest first; scripts/handoff.sh prepends entries below this line -->
+- 2026-11-04T19:33:41Z **claude** — Desktop end-to-end test of the real app (every screen, real video) added and passing on Linux; it found and fixed: clips playing with no picture in the app (video controller created lazily → media_kit disabled the video track), frame-rate race, raw keys in warnings. Regression test proven to fail without the fix. Linux 4/4 + Android 4/4 real-player, e2e, 92 app + 95 engine tests pass. → next: Wait for builds.yml; human items in Blockers
+- 2026-11-04T17:45:10Z **claude** — CI run 41875423119 green on all six jobs: tests, Android APK, Linux/Windows/macOS zips, unsigned iOS (macos-15-intel). Everything that can be verified without a human or hardware is verified. → next: Human-only items in STATUS Blockers: Windows/macOS/iPhone/physical-Android installs, ad-hoc iOS signing, pose model + transcriber + API key choices, timber pack review, Gurr footage.
+- 2026-11-04T17:13:07Z **claude** — Export choices (profile only / + my marks / full overlay, summary before write) and import replace/keep/merge; phone import verified on Android emulator (phone_package_test) and release APK sideload+launch verified; CI macOS/iOS moved to macos-15-intel after arm64 capacity refusals. 92 app + 94 engine tests. → next: Watch builds.yml run for macOS/iOS on macos-15-intel
+- 2026-11-04T17:06:49Z **claude** — Android real-video verified (3/3 real-decoder tests on emulator w/ NVIDIA host GPU) after fixing Android video output (mediacodec_embed) and frame-rate race; CARNE ASADA now has all five proposal types (weights, add/raise/drop exemplars) + package merge into the coach hull. 94 engine + 85 app tests. → next: Export choices (+ my marks, full local overlay, summary before write) and import replace/keep/merge
+- 2026-11-04T16:44:23Z **claude** — All 9 phases implemented. CI: tests + Android + Linux + Windows builds pass; macOS/iOS jobs refused by GitHub macOS runner capacity (not code). Open items are hardware/human: Android real-video run, Windows launch, macOS/iOS rerun + device installs, pose model / transcriber / API key choices, timber pack review, Gurr footage. → next: Human items in STATUS Blockers. Agent: rerun macOS/iOS CI later (gh run rerun 41863714173 --failed) and fix anything it reports.
+- 2026-11-04T16:03:09Z **claude** — Phase 9 done locally: drift view (sessions by day, trend, chart+table+sparklines), profile health on Library tiles, export (coaching profile only) + import + shared inbox folder, release APK + Linux zip built and launched, .github/workflows/builds.yml (tests → APK, Linux/Windows/macOS zips, unsigned iOS), docs/DISTRIBUTION.md, Gurr experiment steps in README. 90 engine + 85 app tests. → next: Watch the first builds.yml run on GitHub Actions (gh run list --workflow builds.yml); fix any Windows/macOS/iOS build failures it reports
 - 2026-11-04T15:53:17Z **claude** — Phase 8 done: CARNE ASADA playground (desktop, from Workbench): drop zone + choose files, feed with exact DECISIONS copy, meters, priority chips, chaos toggle, what-did-it-just-do, undo, Save as vN+1 with carne_asada/mixture_edits_vN.json; marks from projects bound to strokes; phones ignore carne_asada/ (tested). Engine stroke segmentation + CarneSession. 87 engine + 80 app + 3 Linux real-decoder tests; release build runs. → next: Phase 9: read EXECUTION_PLAN Phase 9 (drift, polish, distribution builds) and start task 1
 - 2026-11-04T15:46:49Z **claude** — Phase 8 engine: stroke segmentation from implement-speed peaks + per-stroke analysis (usable action: phases, critical pose, implement dropout), CarneSession (exact DECISIONS copy templated from pack words, diagnose→propose→evaluate→accept loop on priority attribute, coach hull + held-out check, 5–10 limit, Good baseline gate, chaos, undo, carne_asada edits record), timber attribute_metrics + direction words. 87 engine tests. → next: Phase 8 app: CARNE ASADA playground screen (desktop, drop zone via desktop_drop), feed routing (video/package/text/voice), marks from projects bound to strokes, auto loop step, what-did-it-do + undo, save vN+1 with carne_asada/mixture_edits_vN.json; phone ignores carne_asada/
 - 2026-11-04T15:39:38Z **claude** — Phase 7 done: workbench screen (desktop) — harness on coach clips with probe table + rule-by-rule decision, adapter compile via Claude Messages API (raw HTTP, claude-opus-5-5, json_schema, fallbacks default, key from ANTHROPIC_API_KEY), Save as vN+1 with patch + .paw adapters; inference loads patches/adapters (usable warning, Focus next). INTERFACES: acceptance rules, adapter specs, .paw format. 75 engine + 77 app + 3 Linux real-decoder tests; release build OK. → next: Phase 8: read EXECUTION_PLAN Phase 8 and docs/CARNE_ASADA.md fully; start task 1
