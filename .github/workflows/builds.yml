@@ -5,7 +5,7 @@ name: builds
 
 on:
   push:
-    branches: [implementation, main]
+    branches: [main]
   pull_request:
     branches: [main, implementation]
   workflow_dispatch:
@@ -64,8 +64,25 @@ jobs:
           python scripts/check_links.py
 
 
+  training:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: pip, cache-dependency-path: tools/carne_asada/requirements-training.txt}
+      - name: Compatible CPU research dependencies
+        run: |
+          python -m pip install 'torch==2.13.0+cpu' 'torchvision==0.28.0+cpu' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r tools/carne_asada/requirements-training.txt
+          python -m pip check
+      - name: Synthetic detector compatibility and research tests
+        run: |
+          python tools/carne_asada/check_training_env.py --device cpu
+          python -m pytest -q tools/carne_asada
+
   android:
-    needs: [test, research]
+    needs: [test, research, training]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,16 +98,24 @@ jobs:
           path: apps/strathvision/build/app/outputs/flutter-apk/app-release.apk
 
   linux:
-    needs: [test, research]
-    runs-on: ubuntu-latest
+    needs: [test, research, training]
+    # Fixed native GTK/libmpv baseline; latest moved to Ubuntu 26.04, where
+    # headless decoder/pose runs intermittently stalled without an assertion.
+    runs-on: ubuntu-24.04
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
       - uses: actions/checkout@v4
       - name: System libraries
+        timeout-minutes: 8
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev xvfb
+          # The hosted Azure mirror stalled at ~35 KB/s during validation.
+          # Keep signed Ubuntu packages, but use the primary HTTPS archive.
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            printf '%s\n' 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt
+          fi
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install --no-install-recommends -y clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev xvfb xauth
       - uses: subosito/flutter-action@v2
         with: { channel: stable, flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
       - name: Real Linux decoder
@@ -113,7 +138,7 @@ jobs:
         with: { name: strathvision-linux-x64, path: apps/strathvision/strathvision-linux-x64.zip }
 
   windows:
-    needs: [test, research]
+    needs: [test, research, training]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,7 +153,7 @@ jobs:
         with: { name: strathvision-windows-x64, path: apps/strathvision/strathvision-windows-x64.zip }
 
   macos:
-    needs: [test, research]
+    needs: [test, research, training]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -142,7 +167,7 @@ jobs:
         with: { name: strathvision-macos, path: apps/strathvision/strathvision-macos.zip }
 
   ios:
-    needs: [test, research]
+    needs: [test, research, training]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
