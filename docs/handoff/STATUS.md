@@ -2,19 +2,19 @@
 
 <!-- Machine-updated by scripts/handoff.sh. The fields between the markers are parsed; edit them by hand only if the script can't. -->
 <!-- STATE:BEGIN -->
-owner: claude
-heartbeat: 2026-11-11T17:36:51Z
+owner: none
+heartbeat: 2026-11-24T06:57:46Z
 branch: implementation
 phase: Release packaging
-task: Verified release candidate
-next: Merge PR into implementation once CI is green; close issue #5.
+task: Apple beta distribution assessment
+next: Complete the pending Apple API Request Access step, then approve creation/storage of a dedicated team key and configure the four testflight environment secrets. Run builds.yml with upload_testflight=true; verify signed upload, Apple processing and real iPhone acceptance before external invitations.
 owned_paths: 
 active_processes: none
 <!-- STATE:END -->
 
 ## Current acceptance
 
-The audit repairs package containment/atomicity, feedback provenance, duplicate fitting inputs, failure recovery and confidence-aware ranking; adds PR/research/native CI and coverage; and replaces stale public navigation. See [validation](../VALIDATION.md) for observed results and [roadmap](../ROADMAP.md) for remaining work. Physical-device, coach/holdout and live-provider checks are still open. Local transcription is not implemented.
+The audit repairs package containment/atomicity, feedback provenance, duplicate fitting inputs, failure recovery and confidence-aware ranking; adds PR/research/native CI and coverage; and replaces stale public navigation. See [validation](../VALIDATION.md) for observed results and [roadmap](../ROADMAP.md) for remaining work. Physical-device and coach/holdout checks are still open. The Claude Code CLI adapter compiler was verified live on 2026-11-11; the API-key path still lacks live-provider evidence. Local transcription is not implemented.
 
 ## Inventory-first workstream acceptance
 
@@ -55,10 +55,12 @@ The table below preserves milestone evidence from its original dates. “Done”
 
 - **General release signing and device acceptance remain open.** Android is debug/test signed, macOS is unsigned, and iOS is an unsigned app rather than an installable IPA. Existing Android release-keystore and Apple signing/provisioning locations were requested; none are configured in repository secrets. No physical Android device was connected during release preparation. Follow `docs/DISTRIBUTION.md` and the device record in `docs/VALIDATION.md` before general availability.
 
+- **Apple beta setup:** the user authorized cloud-build automation from Linux. A manual TestFlight signing/upload job, credential/artifact validation helpers and distribution contract updates are implemented. Seventeen script tests and workflow lint pass. Cloud run 45338145369 exposed an HTTP 404 for Microsoft's old ONNX Runtime 1.15.1 CocoaPods archive; the checksum-pinned replacement uses the same official NuGet XCFramework. All eight validation jobs passed in run 45340735890 for source e073b73, including the unsigned iOS release build/symbol check and both shipped models executing in an iPhone Simulator. Simulator setup and compilation accounted for the long run; the model test passed in nine seconds. The native check also passes locally on Linux. The account holder has resolved Apple access; active membership and the STRATHVISION app/bundle registration are verified. The implementation-only GitHub `testflight` environment contains the team/app variables. The owner has been asked to complete Request Access on Apple's API page; API access and private signing material are still required before a signed run. The upload job was deliberately skipped. No signed IPA, upload or iPhone acceptance is claimed.
+
 - **Local speech transcription remains open.** Voice input paths are recorded as awaiting transcription. The standalone experiment report does not copy audio files or bind spoken labels; the UI reports receipt rather than claiming audio was saved.
 - **Gurr coach-learning evidence remains open.** All five parts and 47 unique videos have published coverage/no-feedback controls. The local Gurr review packet and measured-export learning replay are delivered; the twelve real tasks start unlabelled because judgments and field tests do not exist yet. First field step: collect reviewed stroke judgments using `docs/FEEDBACK_REVIEW.md`. Actual learning evidence additionally needs a ready profile with disjoint source provenance and accurate usable measurements. The original HOG/SSDLite axe prototypes failed; the additional-footage Faster R-CNN also remains research-only (1/9 visible test heads, `docs/experiments/New-Footage.md`). Native diagnostics still expose selection/contact failures (`docs/experiments/Gurr-Round2.md`). No learning improvement is claimed.
 
-- **The adapter compiler needs an Anthropic API key on the workbench.** Set `ANTHROPIC_API_KEY`. The default model is `claude-opus-5-5`. The provider and model are a human decision the docs don't make, so confirm or change them. The compile path is unit-tested against the Messages API request and response shape but has not been run live here.
+- **The API-key adapter compiler path remains unverified live.** The alternative signed-in Claude Code CLI path was authorized, implemented and verified on 2026-11-11; a separate API key is not required for that workbench route. See `docs/VALIDATION.md` and `docs/verification/live-adapter-compile-20261111.json`. This does not close independent coaching validation.
 
 - **Review the timber pack v1** (`apps/strathvision/assets/packs/timber.json`): phases, metrics, weights, attribute names. It is an initial catalog written without a coach. Also review the probe interpretations in DECISIONS.md Phase 6.
 
@@ -82,6 +84,18 @@ The table below preserves milestone evidence from its original dates. “Done”
 ## Log
 
 <!-- newest first; scripts/handoff.sh prepends entries below this line -->
+- 2026-11-24T06:57:46Z **codex** — Released: Cloud TestFlight automation and iOS runtime recovery are saved on implementation; all eight validation jobs pass for e073b73; Apple API owner approval remains pending → next: Complete the pending Apple API Request Access step, then approve creation/storage of a dedicated team key and configure the four testflight environment secrets. Run builds.yml with upload_testflight=true; verify signed upload, Apple processing and real iPhone acceptance before external invitations.
+- 2026-11-24T06:57:22Z **codex** — All eight cloud jobs pass for e073b73, including iOS release linking and both models in iPhone Simulator; Apple app registered and TestFlight automation prepared → next: Owner: complete Request Access at https://appstoreconnect.apple.com/access/integrations/api. Once enabled, obtain action-time approval for STRATHVISION GitHub team App Manager key and encrypted GitHub testflight signing secrets; then dispatch builds.yml on implementation with upload_testflight=true and verify Apple processing and real iPhone behavior.
+- 2026-11-24T06:40:07Z **codex** — iOS release build and runtime symbol check now pass using official same-version NuGet framework; seven other cloud jobs pass; iOS Simulator inference running → next: Finish iOS Simulator verification in run 45340735890 (source e073b73). Owner must complete Apple API Request Access; then obtain action-time approval for team App Manager key and configure encrypted GitHub signing secrets before a signed run.
+- 2026-11-24T06:28:27Z **codex** — WIP: seven cloud validation jobs passed; iOS blocked by removed ONNX archive; pinned same-version NuGet framework and added native model smoke check, which passes on Linux → next: Dispatch builds.yml on implementation with upload_testflight=false; verify new iOS release linking and Simulator model execution. Owner must complete App Store Connect API Request Access before a dedicated upload key can be configured.
+- 2026-11-24T06:13:55Z **codex** — Apple access restored by owner; active membership verified; STRATHVISION app and bundle ID registered; GitHub signing environment app/team variables configured → next: Inspect App Store Connect Integrations for API access and obtain any required owner approval for a dedicated upload key. Cloud validation run 45338145369 has passed three test jobs; verify remaining platform builds before signed upload.
+- 2026-11-24T06:07:31Z **codex** — Created implementation-only testflight environment; first cloud run hit anonymous font API rate limit; authenticated font requests added and 17 script tests plus workflow lint pass → next: Dispatch builds.yml on implementation with upload_testflight=false and verify all eight jobs. Apple activation still blocks signing credentials, signed upload and real iPhone acceptance.
+- 2026-11-24T06:04:53Z **codex** — Implemented manual TestFlight upload with app/team/profile validation and unique build numbers; 15 script tests, workflow lint and documentation checks pass → next: Configure the GitHub testflight environment for implementation, push implementation and run builds.yml with upload_testflight=false. Resolve Apple account activation before app/key setup, signed upload and real iPhone acceptance.
+- 2026-11-24T05:50:28Z **codex** — Claimed: Set up user-requested GitHub cloud signing and TestFlight automation; Apple account onboarding pending
+- 2026-11-24T05:47:57Z **codex** — Released: Apple beta distribution assessment complete; recommended GitHub-hosted macOS signing and TestFlight; no app/configuration changes or uploads → next: Next implementation: confirm Apple team/app registration and signing credentials, add TestFlight to docs/DECISIONS.md and docs/DISTRIBUTION.md, implement a manual signed IPA/upload workflow, then perform and record iPhone acceptance before external invitations. Coach validation and local transcription remain open.
+- 2026-11-24T05:47:57Z **codex** — Assessed iOS beta readiness: existing unsigned cloud build, bundle ID confirmed, repository Actions secrets empty; user chose cloud builds; reconciled stale compiler status → next: For TestFlight setup, confirm active Apple team and app record for com.strathvision.strathvision; update docs/DECISIONS.md and docs/DISTRIBUTION.md, add signed IPA/upload workflow using protected secrets and supported Xcode, then record an actual iPhone check in docs/VALIDATION.md. No app has been signed or uploaded.
+- 2026-11-24T05:46:08Z **codex** — Claimed: Assess iOS demo distribution readiness and advise Apple Developer/TestFlight next steps; no release or signing changes
+- 2026-11-11T17:50:25Z **claude** — Released: Issue #5 done: CLI adapter compiler merged (PR #10), live compile evidence recorded, issue closed → next: Open: #2 physical-device acceptance, #3 coach validation, #4 local voice-note transcription; production signing.
 - 2026-11-11T17:36:51Z **claude** — Issue #5: CLI adapter compiler + live compile evidence committed; 176 app tests pass → next: Merge PR into implementation once CI is green; close issue #5.
 - 2026-11-11T17:30:55Z **claude** — Claimed: Issue #5: Claude Code CLI (subscription) adapter compiler as a no-API-key path; live compile validation
 - 2026-11-11T15:21:59Z **claude** — Released: PR #9 completed: Linux decoder CI fixed, 7 review fixes with regression tests, all 11 CI jobs green, native screenshots inspected; merged into implementation → next: Physical-device acceptance, production signing and 60 fps measurement per docs/UI_REDESIGN_ACCEPTANCE.md; issues #2-#5 remain open.
