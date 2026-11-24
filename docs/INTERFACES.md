@@ -301,6 +301,7 @@ Per metric (optional): `"weight": 1.0` is the pack default weight for style matc
 | Detector did not return every pack phase | `PHASE_DETECTION_FAILED` (`details.missing_phases`) |
 | Mean pose confidence below `min_pose_confidence` | `LOW_POSE_CONFIDENCE` |
 | Invalid pack section, or the engine produced an invalid Metric Vector | `SCHEMA_MISMATCH` |
+| The local video is unavailable, or native setup/inference throws before a result is produced | `ANALYSIS_UNAVAILABLE`; the panel retains the failure and offers retry, without showing stale measurements |
 
 ## Comparison Result
 
@@ -444,7 +445,7 @@ Sync state, annotations, and marks must be persistable inside a Project.
 
 ### Project entries
 
-`clips[]`: video files are referenced by local path only. They never leave the device.
+`clips[]`: video files are referenced by local path only. They never leave the device. Newly selected iOS Photos picker exports are copied into private application-support storage before their paths are saved; temporary cleanup must not remove saved footage. Other platforms, including desktop, keep original video references in place. A failed copy does not create a project clip or delete the source. The private database stores owned iOS `imported_clips/` and `profiles/` references relative to Application Support and resolves them on read; legacy absolute references to those same owned folders are rebased after container relocation. Domain/export Project objects continue exposing ordinary local paths. External paths and lost temporary exports are not guessed or reconstructed. Saved playhead positions may reset if the source revision cannot be verified after an update.
 
 ```json
 {
@@ -543,7 +544,7 @@ All analysis operations return either a success payload matching the schemas abo
 
 ```json
 {
-  "error_code": "INSUFFICIENT_CLIPS | LOW_POSE_CONFIDENCE | PHASE_DETECTION_FAILED | SCHEMA_MISMATCH | PROFILE_NOT_READY | PATCH_REJECTED | ADAPTER_COMPILE_FAILED",
+  "error_code": "INSUFFICIENT_CLIPS | LOW_POSE_CONFIDENCE | PHASE_DETECTION_FAILED | SCHEMA_MISMATCH | PROFILE_NOT_READY | PATCH_REJECTED | ADAPTER_COMPILE_FAILED | ANALYSIS_UNAVAILABLE",
   "message": "string",
   "details": {}
 }
