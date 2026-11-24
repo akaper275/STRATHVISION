@@ -15,24 +15,13 @@ cleanup() {
 }
 trap cleanup EXIT
 xcrun simctl list devices available --json > "$devices"
-device="$(python - "$devices" <<'PY'
-import json, sys
-with open(sys.argv[1]) as source:
-    runtimes = json.load(source)['devices']
-candidates = []
-for runtime, devices in runtimes.items():
-    if '.iOS-' not in runtime:
-        continue
-    version = tuple(map(int, runtime.split('.iOS-')[1].split('-')))
-    for device in devices:
-        if device['isAvailable'] and device['state'] == 'Shutdown' and device['name'].startswith('iPhone'):
-            candidates.append((version, device['udid']))
-if not candidates:
-    raise SystemExit('No installed, available iPhone simulator was found.')
-print(max(candidates)[1])
-PY
-)"
+device="$(python "$root/scripts/select_ios_simulator.py" "$devices")"
+printf '[%s] Booting selected iPhone simulator %s\n' "$(date -u +%FT%TZ)" "$device"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 cd "$root/apps/strathvision"
-flutter test integration_test/native_runtime_test.dart -d "$device" --reporter expanded
+printf '[%s] Building and running the native model test\n' "$(date -u +%FT%TZ)"
+# The preceding release build already resolved the pinned dependencies. Verbose
+# output preserves the active native-build command if the runner times out.
+flutter test integration_test/native_runtime_test.dart -d "$device" --no-pub --verbose --reporter expanded
+printf '[%s] Native model test passed\n' "$(date -u +%FT%TZ)"
