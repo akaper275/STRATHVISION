@@ -2,14 +2,14 @@
 
 <!-- Machine-updated by scripts/handoff.sh. The fields between the markers are parsed; edit them by hand only if the script can't. -->
 <!-- STATE:BEGIN -->
-owner: codex
-heartbeat: 2026-11-25T21:03:52Z
+owner: none
+heartbeat: 2026-11-26T00:14:24Z
 branch: implementation
 phase: iPhone analysis repair
 task: Restore native analysis in signed TestFlight app
-next: Reconnect Seagate, run tools/datasets/archive_gurr_release.py against the mounted original Gurr Academy folder and public draft release original-footage-2026-11-24; verify every asset, commit generated manifest, publish release, then delete unused private repo when account grants delete_repo scope.
-owned_paths: apps/strathvision/lib/analysis apps/strathvision/lib/vision apps/strathvision/lib/screens apps/strathvision/ios apps/strathvision/integration_test docs .github/workflows
-active_processes: none; first seven original-footage audit completed; Seagate disconnected before GitHub media upload; public release draft prepared
+next: Read docs/reviews/ONFORM_REVIEW.md before any review-tool expansion; amend contracts before implementing proposed schemas/features and preserve existing device gates. Existing pending work remains: repaired signed iPhone build/device retest and reconnect Seagate to resume tools/datasets/archive_gurr_release.py for original-footage-2026-11-24 with remote hash verification.
+owned_paths: 
+active_processes: none
 <!-- STATE:END -->
 
 ## Current acceptance
@@ -92,6 +92,9 @@ The table below preserves milestone evidence from its original dates. “Done”
 ## Log
 
 <!-- newest first; scripts/handoff.sh prepends entries below this line -->
+- 2026-11-26T00:14:24Z **codex** — Released: Completed sourced OnForm product review and STRATHVISION code comparison; 23 primary sources, live coach prices, platform and AI limits, prioritized proposals, valid local links. Documentation only; no app behavior or contract changes. → next: Read docs/reviews/ONFORM_REVIEW.md before any review-tool expansion; amend contracts before implementing proposed schemas/features and preserve existing device gates. Existing pending work remains: repaired signed iPhone build/device retest and reconnect Seagate to resume tools/datasets/archive_gurr_release.py for original-footage-2026-11-24 with remote hash verification.
+- 2026-11-26T00:13:58Z **codex** — OnForm review drafted from 23 primary sources: ranked workflows, pricing, platform limits, model evidence and source-linked STRATHVISION gap matrix → next: Verify source qualifications and local links in docs/reviews/ONFORM_REVIEW.md, then release review scope. Preserve existing pending iPhone acceptance and original-footage upload work recorded above.
+- 2026-11-26T00:05:53Z **codex** — Claimed: User-requested OnForm review; stale handoff resumed for documentation only; preserve pending iPhone and footage-release work
 - 2026-11-25T21:03:52Z **codex** — Prepared resumable public GitHub release uploader with source and remote SHA-256 verification; missing Seagate exits clearly → next: Reconnect Seagate, run tools/datasets/archive_gurr_release.py against the mounted original Gurr Academy folder and public draft release original-footage-2026-11-24; verify every asset, commit generated manifest, publish release, then delete unused private repo when account grants delete_repo scope.
 - 2026-11-25T21:02:04Z **codex** — Published seven-source native audit manifest and raw report; public footage release draft exists but contains no video because Seagate was disconnected → next: When Seagate volume is reconnected, enumerate and SHA-256 all Gurr Academy originals, upload them as assets to public STRATHVISION release original-footage-2026-11-24, verify remote size and digest for every file, publish release, and update docs/experiments/evaluation/user-footage-audit-20261124/README.md. Do not claim iPhone or coaching accuracy from desktop success.
 - 2026-11-24T21:25:42Z **codex** — Completed expanded audit evidence and corrected the refresh action label to Analyze again; 10 focused analysis regressions pass. Optional desktop compiler live check blocked by signed-out Claude CLI. → next: Dispatch builds.yml upload_testflight=true on this source. Verify final iOS native tests and signed IPA, then resolve Apple processing/compliance and add only to Owner iPhone Check; physical iPhone retest remains required.
