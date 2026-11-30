@@ -3,16 +3,18 @@
 <!-- Machine-updated by scripts/handoff.sh. The fields between the markers are parsed; edit them by hand only if the script can't. -->
 <!-- STATE:BEGIN -->
 owner: none
-heartbeat: 2026-11-26T00:14:24Z
+heartbeat: 2026-11-30T19:24:26Z
 branch: implementation
-phase: iPhone analysis repair
-task: Restore native analysis in signed TestFlight app
-next: Read docs/reviews/ONFORM_REVIEW.md before any review-tool expansion; amend contracts before implementing proposed schemas/features and preserve existing device gates. Existing pending work remains: repaired signed iPhone build/device retest and reconnect Seagate to resume tools/datasets/archive_gurr_release.py for original-footage-2026-11-24 with remote hash verification.
+phase: Footage-first review
+task: Local implementation and validation complete
+next: Use docs/VALIDATION.md to collect physical-device, assistive-technology and target-device performance evidence. The signed iPhone analysis retest and original-footage archive verification remain open under Blockers.
 owned_paths: 
 active_processes: none
 <!-- STATE:END -->
 
 ## Current acceptance
+
+The footage-first workspace adds the fixed vertical comparison stack, adaptive floating controls, guided alignment, linked loops, source-bound framing and drawings, and contextual analysis. [Review validation](../VALIDATION.md#footage-first-workspace-november-2026) records native decoding, rendered area before and after, and completed checks for variable-frame-rate alignment, linked loops, watch mode, zoom/pan, drawings and SQLite reopening. The signed iPhone analysis retest and original-footage archive verification remain open. The November 26 archive handoff recorded a local mirror copy of 468 files totaling 75,229,767,376 bytes. At that checkpoint, session 34414 was verifying the mirror and session 79593 was reading Seagate for the Gurr release. These are historical job IDs.
 
 The audit repairs package containment/atomicity, feedback provenance, duplicate fitting inputs, failure recovery and confidence-aware ranking; adds PR/research/native CI and coverage; and replaces stale public navigation. See [validation](../VALIDATION.md) for observed results and [roadmap](../ROADMAP.md) for remaining work. Physical-device and coach/holdout checks are still open. The Claude Code CLI adapter compiler was verified live on 2026-11-11; the API-key path still lacks live-provider evidence. Optional Linux/Windows local transcription and explicit voice-feedback review are implemented. Real speech passed the adapter on Linux/Windows/Intel macOS, the native Linux review UI passed on source 5380ff2, and all three jobs passed in run 45481642340. The macOS app remains unavailable pending a signed bundled helper compatible with its sandbox. See [VOICE_NOTES.md](../VOICE_NOTES.md).
 
@@ -92,6 +94,12 @@ The table below preserves milestone evidence from its original dates. “Done”
 ## Log
 
 <!-- newest first; scripts/handoff.sh prepends entries below this line -->
+- 2026-11-30T19:24:26Z **codex** — Released: Footage-first review implementation, contracts, guides and local validation complete → next: Use docs/VALIDATION.md to collect physical-device, assistive-technology and target-device performance evidence. The signed iPhone analysis retest and original-footage archive verification remain open under Blockers.
+- 2026-11-30T19:24:26Z **codex** — Record final original-footage review validation and Linux release smoke → next: Collect physical-device and assistive-technology acceptance and measure playback and scrub frame timing on target hardware per docs/VALIDATION.md. Keep signed iPhone analysis retest and SHA-256 verification of the original-footage archive as separate open work.
+- 2026-11-30T19:23:03Z **codex** — Implement the footage-first workspace and update its contracts, guides and native tests → next: Finish the native original-footage gesture check for framing, drawing and SQLite reopening. Record physical-device, accessibility and sustained 60 fps gates separately. Keep the signed iPhone analysis retest and original-footage archive verification open.
+- 2026-11-26T14:51:53Z **codex** — Updated binding contracts for the nine authorized review changes → next: Implement the fixed stack, floating dock, watch mode, linked timeline and alignment together, then loops and framing, followed by visual annotations and contextual analysis. Validate real decoder workflows and record open physical iPhone and original-footage archive work separately.
+- 2026-11-26T14:51:53Z **codex** — Claimed: Implement the authorized footage-first review workspace; prior archival process evidence retained in status; existing iPhone and release gates stay pending
+- 2026-11-26T00:14:48Z **codex** — Claimed: Preserve all Seagate training footage to verified local mirror, then continue authorized public GitHub archive after drive removal
 - 2026-11-26T00:14:24Z **codex** — Released: Completed sourced OnForm product review and STRATHVISION code comparison; 23 primary sources, live coach prices, platform and AI limits, prioritized proposals, valid local links. Documentation only; no app behavior or contract changes. → next: Read docs/reviews/ONFORM_REVIEW.md before any review-tool expansion; amend contracts before implementing proposed schemas/features and preserve existing device gates. Existing pending work remains: repaired signed iPhone build/device retest and reconnect Seagate to resume tools/datasets/archive_gurr_release.py for original-footage-2026-11-24 with remote hash verification.
 - 2026-11-26T00:13:58Z **codex** — OnForm review drafted from 23 primary sources: ranked workflows, pricing, platform limits, model evidence and source-linked STRATHVISION gap matrix → next: Verify source qualifications and local links in docs/reviews/ONFORM_REVIEW.md, then release review scope. Preserve existing pending iPhone acceptance and original-footage upload work recorded above.
 - 2026-11-26T00:05:53Z **codex** — Claimed: User-requested OnForm review; stale handoff resumed for documentation only; preserve pending iPhone and footage-release work
