@@ -10,7 +10,7 @@ The [December 17 evidence-intake audit](experiments/Research-Intake-20261217.md)
 
 ## CARNE ASADA (Desktop-Only Research Project)
 
-CARNE ASADA is the recursive weight-space editor for the phase-conditioned Gaussian mixture + residual exemplars. It is nested inside the app ecosystem but **not required** for the athlete-facing product.
+CARNE ASADA is a constrained greedy parameter-adaptation loop over per-metric 1D Gaussian baselines (`center`, `spread`, `weight`) and scalar fallback exemplars, bounded by the coach's per-metric `[min, max]` range. It is nested inside the app ecosystem but **not required** for the athlete-facing product.
 
 - Drop-zone playground: drag videos, packages, voice notes, or notes. Instant plain-language status.
 - Hard constraints: max 5–10 accepted edits per session, priority-attribute only, must stay inside coach hull (or soft personal pull), low-quality clips ignored until threshold, full versioning + soft revoke.
@@ -73,6 +73,8 @@ A separate native Flutter diagnostic completed all thirteen existing pilot/follo
 The [Seagate study](experiments/Seagate-Footage.md) inventories **424 unique videos totaling 16 h 3 min**: 102 existing woodchopping recordings and **322 new weightlifting videos**. All 322 lifting sources passed a three-frame decode/person audit (**966 frames, zero failures**); this is sampled coverage, not full-duration analysis. Downloads continued afterward; 12 later candidates are listed separately.
 
 The study expands axe training supervision from 35 to **73 visible heads**. On the unchanged validation set, matches increased **8 → 11 of 26**, while incorrect boxes increased **2 → 11**. F1 moved only 44.4% → 45.8%; the old test was not reused as a fresh holdout.
+
+A [December 24 temporal/augmentation upgrade](experiments/Temporal-Axe-20261224.md) (`tools/carne_asada/axe_temporal.py`) adds 5-channel motion-difference `conv1` support, multi-scale zoom-out/in (`0.45×–1.35×`), rotation, directional motion blur, hard-negative ROI cropping, unfrozen upper backbone layers, and EMA. On the unchanged 73-positive / 26-validation-head split, validation F1 improved **45.8% → 57.1%** (14 TP / 9 FP / 12 FN). On the 10-train / 9-validation `round2` local MP4 split using true 5-channel video triplets, validation moved **0/9 → 1/9** (18.2% F1), confirming that 10–73 labeled frames remain data-starved. Both remain research-only and checkpoints stay outside Git.
 
 A separate full-frame barbell prototype trained for 1,000 CUDA steps on **47 positive and nine negative frames** from 36 uploads. Its frozen 12-upload test found **9/15 visible bars**, with two incorrect boxes and six misses; eight uncertain frames were unrated. Thin unloaded bars remain a major failure case. The report publishes weights, references, source/image hashes, checkpoint history and reproduction steps. Edited uploads can reuse demonstrations, so this is a limited localization pilot, not evidence of independent-session generalization, bar-path accuracy or improved coaching. Both models remain research-only.
 
