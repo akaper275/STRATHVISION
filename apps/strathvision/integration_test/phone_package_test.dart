@@ -48,16 +48,13 @@ void main() {
       expect(msg, 'Imported Laptop Coach · v1');
       final row = (await db.allProfiles()).single;
 
-      // Phone reads profile, patch, adapters; ignores carne_asada/.
+      // Phone reads profile and patch; ignores carne_asada/ and legacy adapters/.
       final bundle = await readProfileBundle(row.sourcePath);
       expect(bundle.patchFiles.keys, ['slope_residual_v1.patch']);
-      expect(bundle.adapterFiles.keys.toSet(), {'usable_footage.paw', 'priority_scorer.paw'});
       final patches = loadPatches(bundle.patchFiles, headsFor(pack));
-      final adapters = loadAdapters(bundle.adapterFiles, pack, pack.adapters);
       expect(patches.rejected, isEmpty);
-      expect(adapters.rejected, isEmpty);
 
-      // On-device inference on a real clip, patched heads, local adapters.
+      // On-device inference on a real clip, patched heads, deterministic rules.
       final info = await probeClip('$dir/clip25.mp4');
       expect(info!.fps, closeTo(25, 0.01));
       final d = await AnalysisEngine(pack: pack, heads: applyPatches(headsFor(pack), patches.applied))
@@ -74,12 +71,14 @@ void main() {
           .result;
       expect(validateComparisonResult(r.toJson()), isEmpty);
       expect(r.appliedPatches, ['slope_residual_v1']);
-      final x = adapterInputs(v, implementConfidence: d.implementConfidence, comparison: r);
-      final usable = adapters.adapters['usable_footage']!.decide(x)['usable'];
-      final focus = adapters.adapters['priority_scorer']!.top(x);
+      final usable = isUsableFootage(v, pack, implementConfidence: d.implementConfidence);
+      final focus = suggestPriorityAttribute(r, pack);
       // ignore: avoid_print
       print('phone: score=${r.overallScore} patches=${r.appliedPatches} usable=$usable focus=$focus');
-      expect(['Slope', 'Hinge', 'Spacing', 'Path'], contains(focus));
+      expect(usable, isA<bool>());
+      if (focus != null) {
+        expect(['Slope', 'Hinge', 'Spacing', 'Path'], contains(focus));
+      }
       await db.close();
     });
   });

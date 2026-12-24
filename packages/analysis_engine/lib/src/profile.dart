@@ -176,11 +176,10 @@ class Profile {
   }
 
   /// Package contents: path → text, or null for a directory.
-  /// INTERFACES.md: `profile.json`, `specialist_patches/`, `adapters/`.
+  /// INTERFACES.md: `profile.json` and `specialist_patches/`.
   Map<String, String?> packageEntries() => {
     profileManifestName: const JsonEncoder.withIndent('  ').convert(toJson()),
     'specialist_patches/': null,
-    'adapters/': null,
   };
 }
 

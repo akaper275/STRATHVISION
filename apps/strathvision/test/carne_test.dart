@@ -66,7 +66,7 @@ void main() {
       ],
       phaseLabel: info.phaseLabel,
       clock: () => now,
-      write: (profile, patches, adapters, research) async {
+      write: (profile, patches, research) async {
         written = (profile: profile, research: research);
         return '/store/v${profile.version}.zip';
       },
@@ -201,7 +201,6 @@ void main() {
     final b = await readProfileBundle(withResearch);
     expect(jsonEncode(b.profile.toJson()), jsonEncode(a.profile.toJson()));
     expect(b.patchFiles, isEmpty);
-    expect(b.adapterFiles, isEmpty);
     expect((await readProfilePackage(withResearch)).version, 1);
 
     // Identical comparison either way.
@@ -214,6 +213,6 @@ void main() {
             .toJson()});
     expect(cmp(b), cmp(a));
     // The placeholder event is untouched by research files too.
-    expect(placeholderPack.analysisPack.adapters, isEmpty);
+    expect(placeholderPack.packId, 'placeholder');
   });
 }

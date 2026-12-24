@@ -76,18 +76,14 @@ class ProfileBundle {
   const ProfileBundle({
     required this.profile,
     required this.patchFiles,
-    this.adapterFiles = const {},
   });
   final Profile profile;
 
   /// `specialist_patches/*.patch`: name → contents.
   final Map<String, String> patchFiles;
-
-  /// `adapters/*.paw`: name → contents.
-  final Map<String, String> adapterFiles;
 }
 
-typedef _Package = (String manifest, Map<String, String> patches, Map<String, String> adapters);
+typedef _Package = (String manifest, Map<String, String> patches);
 
 /// Raw manifest text and patch files from a `.json`, `.zip`, or directory.
 Future<_Package> _readPackage(String path) async {
@@ -109,7 +105,6 @@ Future<_Package> _readPackage(String path) async {
       return (
         await File(p.join(path, profileManifestName)).readAsString(),
         await files('specialist_patches', '.patch'),
-        await files('adapters', '.paw'),
       );
     }
     if (p.extension(path).toLowerCase() == '.zip') {
@@ -130,10 +125,9 @@ Future<_Package> _readPackage(String path) async {
       return (
         utf8.decode(entry.content as List<int>),
         files('specialist_patches', '.patch'),
-        files('adapters', '.paw'),
       );
     }
-    return (await File(path).readAsString(), <String, String>{}, <String, String>{});
+    return (await File(path).readAsString(), <String, String>{});
   } on AnalysisError {
     rethrow;
   } on Object catch (e) {
@@ -154,17 +148,16 @@ Object? _decode(String text) {
 /// Reads profile metadata from a `.json` file, a `.zip` package, or a package
 /// directory. Throws [AnalysisError] on anything unreadable or invalid.
 Future<ProfileMetadata> readProfilePackage(String path) async {
-  final (text, _, _) = await _readPackage(path);
+  final (text, _) = await _readPackage(path);
   return ProfileMetadata.fromJson(_decode(text));
 }
 
 /// Reads the full profile and its patch files. Throws [AnalysisError].
 Future<ProfileBundle> readProfileBundle(String path) async {
-  final (text, patches, adapters) = await _readPackage(path);
+  final (text, patches) = await _readPackage(path);
   final json = _decode(text);
   ProfileMetadata.fromJson(json); // same checks as import
   return ProfileBundle(
       profile: Profile.fromJson(json as Map<String, Object?>),
-      patchFiles: patches,
-      adapterFiles: adapters);
+      patchFiles: patches);
 }

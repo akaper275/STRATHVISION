@@ -60,8 +60,10 @@ class HarnessRun {
   final int newEdits;
 }
 
-/// Local weight-space harness for one registered specialist head. The five
-/// probes are the only feedback it reads (DECISIONS.md).
+/// Local coordinate-search harness for one registered residual head.
+/// Note: search evaluates candidate edits against the same probe clips used
+/// to check acceptance; out-of-sample generalization requires an independent
+/// holdout evaluation outside this harness.
 class SpecialistHarness {
   SpecialistHarness({
     required this.pack,

@@ -32,8 +32,10 @@ double? styleMatchScore(
   return den == 0 ? null : num / den;
 }
 
-/// Same scalar prototype semantics for research evaluation and inference.
-/// Exemplar reliability limits the match it can contribute.
+/// Scalar per-metric match shared between research evaluation and inference.
+/// Evaluates independent 1D Gaussian similarity exp(-d^2/2) against the
+/// primary baseline and takes the max against any weighted fallback exemplars
+/// (no cross-metric covariance is modeled).
 double prototypeMatch(
   double value,
   String key,

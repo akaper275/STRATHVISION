@@ -5,8 +5,8 @@ import 'profile_builder_screen.dart' show ClipsPicker, pickReferenceClips;
 
 const _tabular = [FontFeature.tabularFigures()];
 
-/// Desktop workbench for one profile: specialist-net harness and
-/// compile-once adapters (Phase 7). Saves a new package version.
+/// Desktop workbench for one profile: residual-head harness and CARNE ASADA
+/// link. Saves a new package version.
 class WorkbenchScreen extends StatelessWidget {
   const WorkbenchScreen({
     super.key,
@@ -50,8 +50,6 @@ class WorkbenchScreen extends StatelessWidget {
                 children: [
                   if (c.head != null)
                     _HarnessCard(controller: c, pickClips: pickClips),
-                  const SizedBox(height: 16),
-                  _AdaptersCard(controller: c),
                   const SizedBox(height: 24),
                   if (c.savedPath != null)
                     Padding(
@@ -218,77 +216,6 @@ class _HarnessCard extends StatelessWidget {
                 ),
               ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AdaptersCard extends StatelessWidget {
-  const _AdaptersCard({required this.controller});
-  final WorkbenchController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    return Card(
-      key: const Key('adapters'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Adapters', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              c.compiler == null
-                  ? 'Compiling needs ANTHROPIC_API_KEY or a signed-in Claude Code (claude) on this computer. '
-                        'Compiled adapters then run on the phone with no AI calls.'
-                  : 'Compiled once here with ${c.compiler!.id}; they run on the '
-                        'phone with no AI calls.',
-              key: const Key('compiler-status'),
-              style: muted,
-            ),
-            if (c.pack.adapters.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('This event has no adapter specs.', style: muted),
-              ),
-            for (final spec in c.pack.adapters)
-              ListTile(
-                key: Key('adapter-${spec.name}'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(spec.name),
-                subtitle: Text(
-                  c.compileErrors[spec.name] ??
-                      switch (c.adapterState(spec)) {
-                        AdapterState.missing => 'Not compiled',
-                        AdapterState.stale => 'Out of date: the spec changed',
-                        AdapterState.compiled => 'Compiled in this package',
-                        AdapterState.pending => 'Compiled · save to add it',
-                      },
-                  style: c.compileErrors.containsKey(spec.name)
-                      ? muted?.copyWith(color: theme.colorScheme.error)
-                      : muted,
-                ),
-                trailing: c.compiling.contains(spec.name)
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : TextButton(
-                        key: Key('compile-${spec.name}'),
-                        onPressed: c.compiler == null
-                            ? null
-                            : () => c.compile(spec),
-                        child: const Text('Compile'),
-                      ),
-              ),
           ],
         ),
       ),

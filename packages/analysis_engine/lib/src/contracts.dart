@@ -404,7 +404,7 @@ List<String> validateAnalysisError(Object? json) {
     'SCHEMA_MISMATCH',
     'PROFILE_NOT_READY',
     'PATCH_REJECTED',
-    'ADAPTER_COMPILE_FAILED',
+    'ANALYSIS_UNAVAILABLE',
   ];
   if (!codes.contains(j['error_code'])) {
     c.problems.add('error_code must be one of ${codes.join(' | ')}');

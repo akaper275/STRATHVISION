@@ -22,7 +22,6 @@ import '../profiles/profile_package.dart';
 import '../profiles/profile_store.dart';
 import '../workspace/project.dart';
 import '../profiles/clip_probe.dart';
-import '../workbench/claude_compiler.dart';
 import '../workbench/workbench_controller.dart';
 import '../workbench/carne_athletes.dart';
 import 'profile_builder_screen.dart';
@@ -81,7 +80,7 @@ class LibraryScreen extends StatelessWidget {
   final List<PackDefinition> packs;
 
   /// Builds the workbench for a profile. Null: the default on desktop,
-  /// hidden on phones (phones load patches and adapters, never edit).
+  /// hidden on phones (phones load patches, never edit).
   final WorkbenchFactory? workbench;
 
   /// Builds the CARNE ASADA playground (desktop default when null).
@@ -675,17 +674,13 @@ WorkbenchFactory defaultWorkbench(AppDatabase db) => (row, pack) async {
       load: reviewedTrainingTrack(db),
     ),
     fingerprint: sourceHash,
-    compiler:
-        ClaudeAdapterCompiler.fromEnvironment() ??
-        await ClaudeCodeAdapterCompiler.detect(),
-    write: (Profile profile, patches, adapters) async {
+    write: (Profile profile, patches) async {
       final support = await getApplicationSupportDirectory();
       final path = await storeNewProfileVersion(
         db,
         profile,
         Directory(p.join(support.path, 'profiles')),
         patches: patches,
-        adapters: adapters,
       );
       return path;
     },
@@ -718,14 +713,13 @@ CarneFactory defaultCarne(AppDatabase db) => (row, pack, wb) async {
     ),
     phaseLabel: pack.phaseLabel,
     metricLabel: pack.metricLabel,
-    write: (Profile profile, patches, adapters, research) async {
+    write: (Profile profile, patches, research) async {
       final support = await getApplicationSupportDirectory();
       final path = await storeNewProfileVersion(
         db,
         profile,
         Directory(p.join(support.path, 'profiles')),
         patches: patches,
-        adapters: adapters,
         research: research,
       );
       return path;

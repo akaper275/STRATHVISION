@@ -1,4 +1,3 @@
-import 'adapters.dart';
 import 'body.dart';
 import 'errors.dart';
 
@@ -176,7 +175,6 @@ class AnalysisPack {
     this.selfConsistencyThreshold = 0.5,
     this.heads = const [],
     this.probes = const [],
-    this.adapters = const [],
     this.maxImplementDropoutS = 0.3,
     this.attributeMetrics = const {},
     this.directionWords = const {},
@@ -217,9 +215,6 @@ class AnalysisPack {
 
   /// Probes registered on those heads.
   final List<ProbeDef> probes;
-
-  /// Compile-once adapter specs (English) for this event.
-  final List<AdapterSpec> adapters;
 
   /// A stroke whose implement track drops out longer than this is not
   /// usable action (DECISIONS.md "Thresholds and Gating").
@@ -509,8 +504,6 @@ class AnalysisPack {
       }
     }
 
-    final adapters = AdapterSpec.listFromJson(json['adapters'], problems);
-
     final dropout = json['max_implement_dropout_s'] ?? 0.3;
     if (dropout is! num || dropout < 0) {
       problems.add('max_implement_dropout_s must be a number >= 0');
@@ -588,7 +581,6 @@ class AnalysisPack {
       selfConsistencyThreshold: selfConsistency,
       heads: heads,
       probes: probes,
-      adapters: adapters,
       maxImplementDropoutS: dropout is num ? dropout.toDouble() : 0.3,
       attributeMetrics: attrMetrics,
       directionWords: words,

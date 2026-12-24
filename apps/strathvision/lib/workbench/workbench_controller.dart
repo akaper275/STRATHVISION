@@ -59,14 +59,11 @@ ProbeAnalyzer isolateProbeAnalyzer(AnalysisPack pack) =>
 typedef VersionWriter = Future<String> Function(
   Profile profile,
   Map<String, String> patches,
-  Map<String, String> adapters,
 );
 
-enum AdapterState { missing, stale, compiled, pending }
-
-/// Desktop workbench for one installed profile: tune its specialist head
-/// with the harness and compile the pack's adapters, then save the result as
-/// the next package version. The phone only loads what this writes.
+/// Desktop workbench for one installed profile: tune its residual head
+/// with the coordinate-search harness, then save the result as the next
+/// package version. The phone only loads what this writes.
 class WorkbenchController extends ChangeNotifier {
   WorkbenchController({
     required this.pack,
@@ -74,7 +71,6 @@ class WorkbenchController extends ChangeNotifier {
     required this.probe,
     required this.analyze,
     required this.write,
-    this.compiler,
     this.fingerprint,
     DateTime Function()? clock,
     String Function(String path)? clipId,
@@ -82,7 +78,6 @@ class WorkbenchController extends ChangeNotifier {
        _clipId = clipId ?? ((_) => _uuid.v4()) {
     final heads = headsFor(pack);
     _patches = loadPatches(bundle.patchFiles, heads);
-    _adapters = loadAdapters(bundle.adapterFiles, pack, pack.adapters);
   }
 
   final AnalysisPack pack;
@@ -90,9 +85,6 @@ class WorkbenchController extends ChangeNotifier {
   final ClipProber probe;
   final ProbeAnalyzer analyze;
   final VersionWriter write;
-
-  /// Null when no compiler is configured (no API key on this computer).
-  final AdapterCompiler? compiler;
   final Future<String> Function(String)? fingerprint;
   final Set<String> _sourceHashes = {};
   final List<String> clipErrors = [];
@@ -101,12 +93,8 @@ class WorkbenchController extends ChangeNotifier {
   static const _uuid = Uuid();
 
   late final PatchSet _patches;
-  late final AdapterSet _adapters;
   final List<String> probeClipNames = [];
   final List<HarnessClip> _clips = [];
-  final Map<String, CompiledAdapter> _compiled = {};
-  final Map<String, String> compileErrors = {};
-  final Set<String> compiling = {};
   bool addingClips = false;
   HarnessRun? run;
   String? savedPath;
@@ -127,20 +115,11 @@ class WorkbenchController extends ChangeNotifier {
     for (final e in bundle.profile.metrics.entries) e.key: e.value.center,
   };
 
-  AdapterState adapterState(AdapterSpec spec) {
-    if (_compiled.containsKey(spec.name)) return AdapterState.pending;
-    if (_adapters.adapters.containsKey(spec.name)) return AdapterState.compiled;
-    if (bundle.adapterFiles.containsKey('${spec.name}.paw')) {
-      return AdapterState.stale;
-    }
-    return AdapterState.missing;
-  }
-
   /// Patch accepted by the last run and not yet saved.
   SpecialistPatch? get pendingPatch =>
       run != null && run!.decision.accepted ? run!.patch : null;
 
-  bool get hasChanges => pendingPatch != null || _compiled.isNotEmpty;
+  bool get hasChanges => pendingPatch != null;
 
   /// Adds coach clips the probes are measured on.
   Future<void> addProbeClips(List<String> paths) async {
@@ -214,27 +193,8 @@ class WorkbenchController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> compile(AdapterSpec spec) async {
-    final c = compiler;
-    if (c == null) return;
-    compiling.add(spec.name);
-    compileErrors.remove(spec.name);
-    _notify();
-    try {
-      _compiled[spec.name] = await compileAdapter(spec, pack, c, now: _clock());
-    } on AnalysisError catch (e) {
-      final problems = (e.details['problems'] as List?)?.join('; ');
-      compileErrors[spec.name] = problems == null
-          ? e.message
-          : '${e.message} $problems';
-    } finally {
-      compiling.remove(spec.name);
-      _notify();
-    }
-  }
-
-  /// Writes the next package version with the accepted patch and newly
-  /// compiled adapters. Existing files are kept unless replaced.
+  /// Writes the next package version with the accepted patch. Existing files
+  /// are kept unless replaced.
   Future<void> save() async {
     if (!hasChanges || saving) return;
     saving = true;
@@ -246,14 +206,7 @@ class WorkbenchController extends ChangeNotifier {
         ...bundle.patchFiles,
         if (patch != null) patch.fileName: jsonEncode(patch.toJson()),
       };
-      final adapters = {
-        ...bundle.adapterFiles,
-        for (final a in _compiled.values) a.fileName: jsonEncode(a.toJson()),
-      };
-      final notes = [
-        if (patch != null) 'Added ${patch.name}.',
-        if (_compiled.isNotEmpty) 'Compiled ${_compiled.keys.join(', ')}.',
-      ].join(' ');
+      final notes = [if (patch != null) 'Added ${patch.name}.'].join(' ');
       final p = bundle.profile;
       final next = Profile(
         profileId: p.profileId,
@@ -270,7 +223,7 @@ class WorkbenchController extends ChangeNotifier {
         metrics: p.metrics,
         referenceClips: p.referenceClips,
       );
-      savedPath = await write(next, patches, adapters);
+      savedPath = await write(next, patches);
     } catch (error) {
       saveError = 'Could not save this version. $error';
     } finally {

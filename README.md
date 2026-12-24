@@ -24,17 +24,17 @@ For product context, read the [OnForm feature review and implementation comparis
 | Local analysis | Person selection, BlazePose/ONNX, phases, metrics and profile comparison | [Native pose test](apps/strathvision/integration_test/real_pose_test.dart); implement position is a **grip/forearm proxy**, not detected tool position |
 | Private profiles | Desktop fitting, quality gates, versioned file transfer, phone inference | [Builder](packages/analysis_engine/lib/src/builder.dart); renamed copies count once, but different files are not necessarily independent sessions |
 | Inspectable comparison | Score decomposition, confidence-aware ordering, warnings and historical results | [Comparison tests](packages/analysis_engine/test/compare_test.dart); confidence is heuristic, not calibrated uncertainty or a technique grade |
-| Research workbench | Specialist patches, optional adapter compilation, bounded CARNE ASADA updates | [Research records](docs/CARNE_RUN_REPORT.md); synthetic tests establish software behavior, not coaching improvement |
+| Research workbench | 32-unit random-feature residual patches and bounded CARNE ASADA parameter adaptation | [Research records](docs/CARNE_RUN_REPORT.md); synthetic tests establish software behavior, not coaching improvement |
 | Optional voice notes | Local speech drafts with explicit source, swing, author and red/green review | [Setup and verification](docs/VOICE_NOTES.md); desktop WAV input, no upload, recognition accuracy for coaching speech remains unvalidated |
 
 The latest full-duration study processed **47 recordings in 195 windows** with no failed windows. Contact-timing diagnostics still matched only **2 of 15** annotated contacts. The committed population-review snapshot contains no coach judgments and establishes no learning improvement. Axe detectors failed validation; the barbell pilot remains research-only. Read the [study reports](docs/RESEARCH_STATUS.md) before using analysis as evidence about technique.
 
 ## Design decisions worth inspecting
 
-- **Local-first:** core review and inference require no account, cloud storage, or hosted model. Optional adapter compilation uses an explicitly configured external provider on desktop.
+- **Local-first:** core review, deterministic pack rules, and pose inference require no account, cloud storage, or external LLM/API calls.
 - **One runtime:** Flutter hosts the UI; `packages/analysis_engine` is pure Dart on both desktop and phone. Python tools evaluate research datasets separately.
 - **Explainable failure:** rejected footage, ambiguous athletes and uncertain orientation stay visible. Fitting cannot silently accept an unresolved person selection.
-- **Portable evidence:** packages contain profiles and optional patches/adapters. Marks carry event and source-content identity; filenames cannot attach feedback to unrelated video.
+- **Portable evidence:** packages contain profiles and optional residual-head patches. Marks carry event and source-content identity; filenames cannot attach feedback to unrelated video.
 - **Separate research from product claims:** private footage stays outside Git. Reports publish methods, aggregate results, hashes and limitations, including zero-edit runs and failed models.
 
 ## Repository map

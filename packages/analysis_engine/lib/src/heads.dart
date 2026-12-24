@@ -20,8 +20,11 @@ abstract class SpecialistHead {
   double evaluate(List<double> features, {double base = 0});
 }
 
-/// Residual head: base + MLP(features), MLP = [featureWidth] → 32 (ReLU) → 1
-/// (DECISIONS.md: 2-layer MLP, 64→32, under 10k parameters).
+/// 32-unit random-feature residual head: base + w2 · ReLU(W1 x + b1) + b2.
+/// The hidden layer (W1, b1) is deterministically initialized and fixed at
+/// base weights; output weights (w2, b2) start at zero so an unpatched head
+/// returns the measured error directly. Sparse coordinate-search patches edit
+/// the output layer only.
 class MlpHead implements SpecialistHead {
   MlpHead({
     required this.name,

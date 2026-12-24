@@ -14,7 +14,7 @@ The audit implementation is a correctness and delivery baseline. It does not tur
 | P1 — open | [Physical-device acceptance #2](https://github.com/SquirmyWormy275/STRATHVISION/issues/2) | Actual Windows/macOS/Android/iPhone review, persistence and offline package transfer; Apple signing and devices required |
 | P1 — open | [Coach and independent-session evidence #3](https://github.com/SquirmyWormy275/STRATHVISION/issues/3) | Real labels, frozen session-disjoint holdout, contact/implement accuracy, controlled learning comparison, coach-approved packs/Springboard |
 | P2 — done 2026-11-24 | [Local transcription #4](https://github.com/SquirmyWormy275/STRATHVISION/issues/4) | Optional Linux/Windows transcription with pinned local runtime/model, explicit transcript/source/stroke/author review, cancellation and recovery. Real speech passes the adapter on Linux/Windows/Intel macOS; the Linux review UI is verified. The macOS app requires a future signed bundled helper. [Setup and evidence](VOICE_NOTES.md) |
-| P2 — done 2026-11-11 | [Live adapter compiler #5](https://github.com/SquirmyWormy275/STRATHVISION/issues/5) | Live compile via signed-in Claude Code CLI (no API key), both specs pass all examples, offline `.paw` reload verified; see VALIDATION.md. API-key HTTP path remains fixture-tested only |
+| P2 — retired | [Live adapter compiler #5](https://github.com/SquirmyWormy275/STRATHVISION/issues/5) | Historical `.paw` LLM-to-logistic adapter compiler was retired and replaced with deterministic pack-driven rules (`isUsableFootage` and `suggestPriorityAttribute` in `packages/analysis_engine/lib/src/rules.dart`), removing external LLM dependencies from the workbench |
 
 ## Research promotion sequence
 

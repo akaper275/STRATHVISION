@@ -13,7 +13,6 @@ Future<String> storeNewProfileVersion(
   Profile profile,
   Directory directory, {
   Map<String, String> patches = const {},
-  Map<String, String> adapters = const {},
   Map<String, String> research = const {},
 }) async {
   String? created;
@@ -26,7 +25,7 @@ Future<String> storeNewProfileVersion(
             'Open the latest version from the Library to continue.');
       }
       final path = await storeProfilePackage(profile, directory,
-          patches: patches, adapters: adapters, research: research);
+          patches: patches, research: research);
       created = path;
       // The primary key also rejects collisions from another connection.
       await db.saveProfile(await readProfilePackage(path), path, replace: false);

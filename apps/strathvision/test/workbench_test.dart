@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:analysis_engine/analysis_engine.dart';
@@ -16,7 +14,6 @@ import 'package:strathvision/profiles/clip_probe.dart';
 import 'package:strathvision/profiles/profile_export.dart';
 import 'package:strathvision/profiles/profile_package.dart';
 import 'package:strathvision/screens/workbench_screen.dart';
-import 'package:strathvision/workbench/claude_compiler.dart';
 import 'package:strathvision/workbench/workbench_controller.dart';
 import 'package:strathvision/workspace/project.dart';
 import 'package:strathvision/workspace/workspace_controller.dart';
@@ -28,41 +25,8 @@ class _Store implements ProjectStore {
   Future<void> saveProject(Project p) async {}
 }
 
-/// Hand-set weights satisfying the timber specs (stands in for Claude).
-class _Scripted implements AdapterCompiler {
-  int calls = 0;
-  @override
-  String get id => 'scripted-test';
-  @override
-  Future<Map<String, AdapterOutput>> propose(
-      AdapterSpec spec, AnalysisPack pack, List<String> inputNames,
-      {List<String> feedback = const []}) async {
-    calls++;
-    if (spec.name == 'usable_footage') {
-      return {
-        'usable': const AdapterOutput(bias: -20, weights: {
-          'pose_confidence': 10,
-          'implement_confidence': 10,
-          'phase_confidence.downswing': 6,
-          'phase_confidence.entry': 6,
-        }),
-      };
-    }
-    final groups = {
-      'Slope': ['entry_slope', 'downswing_slope'],
-      'Hinge': ['hinge_at_entry'],
-      'Spacing': ['lead_knee_at_entry', 'trail_knee_at_entry'],
-      'Path': ['trail_elbow_downswing', 'shoulder_lift_backswing'],
-    };
-    return {
-      for (final e in groups.entries)
-        e.key: AdapterOutput(
-            bias: 0, weights: {for (final k in e.value) 'abs_delta.$k': 0.5 / e.value.length}),
-    };
-  }
-}
-
-/// Phase 7 acceptance in the app.
+/// Phase 7 acceptance in the app: residual-head harness and deterministic
+/// pack-driven usability/priority rules on the phone path.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late AnalysisPack pack;
@@ -97,8 +61,8 @@ void main() {
     });
   });
 
-  ({Profile profile, Map<String, String> patches, Map<String, String> adapters})? written;
-  WorkbenchController controller({AdapterCompiler? compiler, VersionWriter? write}) => WorkbenchController(
+  ({Profile profile, Map<String, String> patches})? written;
+  WorkbenchController controller({VersionWriter? write}) => WorkbenchController(
         pack: pack,
         bundle: ProfileBundle(profile: coach, patchFiles: const {}),
         probe: (path) async => const ClipInfo(durationMs: 6000, fps: 30),
@@ -108,9 +72,8 @@ void main() {
                 pose: const StubPoseEstimator(styleSeed: 42),
                 heads: applyPatches(headsFor(pack), patches))
             .analyzeDetailed(clip, reference: reference),
-        compiler: compiler,
-        write: write ?? (profile, patches, adapters) async {
-          written = (profile: profile, patches: patches, adapters: adapters);
+        write: write ?? (profile, patches) async {
+          written = (profile: profile, patches: patches);
           return '/store/${profile.profileId}_v${profile.version}.zip';
         },
         clock: () => DateTime.utc(2026, 11, 4),
@@ -136,8 +99,7 @@ void main() {
   testWidgets('failing slope bias is patched on the workbench, saved as v2',
       (tester) async {
     written = null;
-    final compiler = _Scripted();
-    final c = controller(compiler: compiler);
+    final c = controller();
     await pump(tester, c, [for (var i = 0; i < 15; i++) '/coach/swing_$i.mp4']);
 
     await tap(tester, 'add-probe-clips');
@@ -155,40 +117,30 @@ void main() {
     expect(run.after['phase_stability']!,
         closeTo(before['phase_stability']!, 0.05 * before['phase_stability']!));
 
-    // Compile both adapters (once, here), then save the next version.
-    expect(find.text('Not compiled'), findsNWidgets(2));
-    await tap(tester, 'compile-usable_footage');
-    await tap(tester, 'compile-priority_scorer');
-    expect(find.text('Compiled · save to add it'), findsNWidgets(2));
-    expect(compiler.calls, 2);
-
     await tap(tester, 'save-version');
     expect(find.byKey(const Key('workbench-saved')), findsOneWidget);
     final w = written!;
     expect(w.profile.version, 2);
     expect(w.profile.profileId, 'prof-1');
     expect(w.patches.keys, ['slope_residual_v1.patch']);
-    expect(w.adapters.keys, unorderedEquals(['usable_footage.paw', 'priority_scorer.paw']));
     expect(validateProfile(w.profile.toJson()), isEmpty);
     c.dispose();
   });
 
-  testWidgets('no API key: compile is unavailable and says why', (tester) async {
+  testWidgets('save button stays disabled with no pending patch', (tester) async {
     final c = controller();
     await pump(tester, c, const []);
-    expect(find.textContaining('ANTHROPIC_API_KEY'), findsOneWidget);
-    expect(tester.widget<TextButton>(find.byKey(const Key('compile-usable_footage'))).onPressed,
-        isNull);
     expect(tester.widget<FilledButton>(find.byKey(const Key('save-version'))).onPressed, isNull);
     c.dispose();
   });
 
   testWidgets('occupied-version failure is visible and retains pending work', (tester) async {
-    final c = controller(compiler: _Scripted(), write: (_, _, _) async {
+    final c = controller(write: (_, _) async {
       throw StateError('Version 2 already exists. Open the latest version.');
     });
-    await pump(tester, c, const []);
-    await tap(tester, 'compile-usable_footage');
+    await pump(tester, c, [for (var i = 0; i < 15; i++) '/coach/swing_$i.mp4']);
+    await tap(tester, 'add-probe-clips');
+    await tap(tester, 'run-harness');
     await tap(tester, 'save-version');
     expect(find.byKey(const Key('workbench-save-error')), findsOneWidget);
     expect(find.textContaining('Open the latest version'), findsOneWidget);
@@ -199,30 +151,24 @@ void main() {
     c.dispose();
   });
 
-  test('package with patch + adapters imports cleanly and runs on the phone path '
-      '(adapters local, no compiler)', () async {
-    final c = controller(compiler: _Scripted());
+  test('package with patch imports cleanly and runs deterministic rules on the phone path', () async {
+    final c = controller();
     await c.addProbeClips([for (var i = 0; i < 15; i++) '/coach/s$i.mp4']);
     c.runHarness();
     expect(c.run!.decision.accepted, isTrue);
-    for (final s in pack.adapters) {
-      await c.compile(s);
-    }
     await c.save();
     final w = written!;
 
     // Write and re-read through the importer, as a phone would.
     final dir = Directory.systemTemp.createTempSync('sv_wb');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final path = await storeProfilePackage(w.profile, dir,
-        patches: w.patches, adapters: w.adapters);
+    final path = await storeProfilePackage(w.profile, dir, patches: w.patches);
     final meta = await readProfilePackage(path);
     expect(meta.version, 2);
     final bundle = await readProfileBundle(path);
     expect(bundle.patchFiles.keys, ['slope_residual_v1.patch']);
-    expect(bundle.adapterFiles, hasLength(2));
 
-    // Phone-side analysis: no compiler exists here at all.
+    // Phone-side analysis: deterministic pack rules, no external compiler.
     final ws = WorkspaceController(
       project: const Project(projectId: 'p', name: 'R'),
       store: _Store(),
@@ -250,7 +196,7 @@ void main() {
     final r = saved.single;
     expect(r.appliedPatches, ['slope_residual_v1']);
     expect(analysis.analysis!.focus, isNull,
-        reason: 'adapter priority cannot override uncertain phase measurements');
+        reason: 'priority suggestion cannot override uncertain phase measurements');
     // Stub tracker confidence is 0.8 and stub phases 0.5: usable.
     expect(analysis.analysis!.usable, isTrue);
     expect(r.warnings.where((x) => x.contains('usable threshold')), isEmpty);
@@ -293,163 +239,5 @@ void main() {
     await tester.pump(Duration.zero);
     await tester.runAsync(db.close);
     dir.deleteSync(recursive: true);
-  });
-
-  group('Claude compiler (raw HTTP)', () {
-    late List<(Uri, Map<String, String>, Map<String, Object?>)> requests;
-    ClaudeAdapterCompiler compiler(Object response, {int status = 200}) =>
-        ClaudeAdapterCompiler(
-          apiKey: 'test-key',
-          post: (url, headers, body) async {
-            requests.add((url, headers, jsonDecode(body) as Map<String, Object?>));
-            return (status, jsonEncode(response));
-          },
-        );
-    setUp(() => requests = []);
-
-    Map<String, Object?> reply(Object json) => {
-          'stop_reason': 'end_turn',
-          'content': [
-            {'type': 'thinking', 'thinking': ''},
-            {'type': 'text', 'text': jsonEncode(json)},
-          ],
-        };
-
-    test('sends one structured-output request and parses the weights', () async {
-      final spec = pack.adapters.first;
-      final names = adapterInputNames(pack, withComparison: true);
-      final c = compiler(reply({
-        'outputs': [
-          {
-            'name': 'usable',
-            'bias': -20,
-            'weights': [
-              {'input': 'pose_confidence', 'weight': 10},
-              {'input': 'implement_confidence', 'weight': 10},
-              {'input': 'phase_confidence.downswing', 'weight': 6},
-              {'input': 'phase_confidence.entry', 'weight': 6},
-            ],
-          },
-        ],
-      }));
-      final adapter = await compileAdapter(spec, pack, c, now: DateTime.utc(2026));
-      expect(adapter.compiledBy, 'claude-opus-5-5');
-      expect(requests, hasLength(1));
-      final (url, headers, body) = requests.single;
-      expect(url.toString(), 'https://api.anthropic.com/v1/messages');
-      expect(headers['x-api-key'], 'test-key');
-      expect(headers['anthropic-version'], '2026-10-21');
-      expect(headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
-      expect(body['model'], 'claude-opus-5-5');
-      expect(body['fallbacks'], 'default');
-      expect(body.containsKey('thinking'), isFalse);
-      final format = (body['output_config'] as Map)['format'] as Map;
-      expect(format['type'], 'json_schema');
-      final itemProps = ((((format['schema'] as Map)['properties'] as Map)['outputs']
-          as Map)['items'] as Map)['properties'] as Map;
-      expect((itemProps['name'] as Map)['enum'], ['usable']);
-      final weightItem = ((itemProps['weights'] as Map)['items'] as Map)['properties'] as Map;
-      expect((weightItem['input'] as Map)['enum'], names);
-      final prompt = ((body['messages'] as List).single as Map)['content'] as String;
-      expect(prompt, contains(spec.spec));
-      expect(prompt, contains('"usable": false'));
-    });
-
-    test('refusal and HTTP errors become ADAPTER_COMPILE_FAILED', () async {
-      for (final (c, why) in [
-        (compiler({'stop_reason': 'refusal', 'stop_details': {'category': null}, 'content': []}),
-            'declined'),
-        (compiler({'error': {'type': 'overloaded_error'}}, status: 529), '529'),
-      ]) {
-        await expectLater(
-            compileAdapter(pack.adapters.first, pack, c, now: DateTime.utc(2026)),
-            throwsA(isA<AnalysisError>()
-                .having((e) => e.errorCode, 'code', 'ADAPTER_COMPILE_FAILED')
-                .having((e) => e.message, 'message', contains(why))));
-      }
-    });
-  });
-
-  group('Claude Code compiler (CLI, no API key)', () {
-    const usable = {
-      'outputs': [
-        {
-          'name': 'usable',
-          'bias': -20,
-          'weights': [
-            {'input': 'pose_confidence', 'weight': 10},
-            {'input': 'implement_confidence', 'weight': 10},
-            {'input': 'phase_confidence.downswing', 'weight': 6},
-            {'input': 'phase_confidence.entry', 'weight': 6},
-          ],
-        },
-      ],
-    };
-    late List<(String, List<String>, String)> calls;
-    ClaudeCodeAdapterCompiler cli(Object Function() reply, {int code = 0}) =>
-        ClaudeCodeAdapterCompiler(
-          run: (exe, args, stdin, timeout) async {
-            calls.add((exe, args, stdin));
-            return (code, jsonEncode(reply()), '');
-          },
-        );
-    setUp(() => calls = []);
-
-    test('passes schema and prompt to claude -p and validates the result',
-        () async {
-      final spec = pack.adapters.first;
-      final c = cli(() => {
-            'type': 'result',
-            'subtype': 'success',
-            'is_error': false,
-            'structured_output': usable,
-          });
-      final adapter =
-          await compileAdapter(spec, pack, c, now: DateTime.utc(2026));
-      expect(adapter.compiledBy, 'claude-code:claude-opus-5-5');
-      final (exe, args, stdin) = calls.single;
-      expect(exe, 'claude');
-      expect(args, containsAllInOrder(['-p', '--output-format', 'json']));
-      expect(args[args.indexOf('--tools') + 1], '');
-      expect(args, contains('--no-session-persistence'));
-      final schema =
-          jsonDecode(args[args.indexOf('--json-schema') + 1]) as Map;
-      expect(schema['required'], ['outputs']);
-      expect(stdin, contains(spec.spec));
-      expect(stdin, contains('"usable": false'));
-    });
-
-    test('signed-out, unreadable and timed-out runs fail cleanly', () async {
-      final failures = [
-        cli(() => {'is_error': true, 'subtype': 'error', 'result': 'Not logged in'},
-            code: 1),
-        ClaudeCodeAdapterCompiler(
-            run: (_, _, _, _) async => (1, 'not json', 'boom')),
-        ClaudeCodeAdapterCompiler(
-            run: (_, _, _, t) async => throw TimeoutException('slow', t)),
-        ClaudeCodeAdapterCompiler(
-            run: (_, _, _, _) async =>
-                throw const ProcessException('claude', [], 'missing')),
-      ];
-      for (final c in failures) {
-        await expectLater(
-            compileAdapter(pack.adapters.first, pack, c,
-                now: DateTime.utc(2026)),
-            throwsA(isA<AnalysisError>().having(
-                (e) => e.errorCode, 'code', 'ADAPTER_COMPILE_FAILED')));
-      }
-    });
-
-    test('detect finds an installed CLI and ignores a missing one', () async {
-      expect(
-          await ClaudeCodeAdapterCompiler.detect(
-              run: (_, _, _, _) async => (0, '2.1.322 (Claude Code)', '')),
-          isNotNull);
-      expect(
-          await ClaudeCodeAdapterCompiler.detect(
-              run: (_, _, _, _) async =>
-                  throw const ProcessException('claude', [], 'missing')),
-          isNull);
-    });
   });
 }

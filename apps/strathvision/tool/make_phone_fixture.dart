@@ -1,6 +1,6 @@
 // Writes integration_test/assets/coach_package.zip: a laptop-built package
-// with a specialist patch, two compiled adapters, and a CARNE ASADA record,
-// for the on-phone import test. Run: flutter test tool/make_phone_fixture.dart
+// with a specialist patch and a CARNE ASADA record, for the on-phone import
+// test. Run: flutter test tool/make_phone_fixture.dart
 import 'dart:convert';
 import 'dart:io';
 
@@ -30,43 +30,8 @@ void main() {
         version: 1,
         base: pack.heads.single.base,
         edits: const [PatchEdit('b2', [], 0.5)]);
-    final usable = CompiledAdapter(
-      name: 'usable_footage',
-      packId: pack.packId,
-      eventId: pack.eventId,
-      specHash: pack.adapters[0].specHash,
-      compiledBy: 'fixture',
-      compiledAt: DateTime.utc(2026, 11, 4),
-      threshold: 0.5,
-      outputs: const {
-        'usable': AdapterOutput(bias: -20, weights: {
-          'pose_confidence': 10,
-          'implement_confidence': 10,
-          'phase_confidence.downswing': 6,
-          'phase_confidence.entry': 6,
-        }),
-      },
-    );
-    final scorer = CompiledAdapter(
-      name: 'priority_scorer',
-      packId: pack.packId,
-      eventId: pack.eventId,
-      specHash: pack.adapters[1].specHash,
-      compiledBy: 'fixture',
-      compiledAt: DateTime.utc(2026, 11, 4),
-      outputs: const {
-        'Slope': AdapterOutput(bias: 0, weights: {'abs_delta.entry_slope': 0.25, 'abs_delta.downswing_slope': 0.25}),
-        'Hinge': AdapterOutput(bias: 0, weights: {'abs_delta.hinge_at_entry': 0.5}),
-        'Spacing': AdapterOutput(bias: 0, weights: {'abs_delta.lead_knee_at_entry': 0.25, 'abs_delta.trail_knee_at_entry': 0.25}),
-        'Path': AdapterOutput(bias: 0, weights: {'abs_delta.trail_elbow_downswing': 0.25, 'abs_delta.shoulder_lift_backswing': 0.25}),
-      },
-    );
     final bytes = zipProfilePackage(profile,
         patches: {patch.fileName: jsonEncode(patch.toJson())},
-        adapters: {
-          usable.fileName: jsonEncode(usable.toJson()),
-          scorer.fileName: jsonEncode(scorer.toJson()),
-        },
         research: {'mixture_edits_v1.json': '{"format":"carne_asada/1","edits":[]}', 'junk.bin': '{{{'});
     File('integration_test/assets/coach_package.zip').writeAsBytesSync(bytes);
   });

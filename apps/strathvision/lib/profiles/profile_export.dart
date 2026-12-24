@@ -7,22 +7,19 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-/// Zip bytes for a profile package: `profile.json`, plus the empty
-/// `specialist_patches/` and `adapters/` directories (INTERFACES.md).
+/// Zip bytes for a profile package: `profile.json` and `specialist_patches/`
+/// (INTERFACES.md).
 ///
-/// [patches] and [adapters] (file name → contents) go into
-/// `specialist_patches/` and `adapters/`.
+/// [patches] (file name → contents) go into `specialist_patches/`.
 Uint8List zipProfilePackage(
   Profile profile, {
   Map<String, String> patches = const {},
-  Map<String, String> adapters = const {},
   Map<String, String> research = const {},
 }) {
   final archive = Archive();
   final entries = {
     ...profile.packageEntries(),
     for (final e in patches.entries) 'specialist_patches/${e.key}': e.value,
-    for (final e in adapters.entries) 'adapters/${e.key}': e.value,
     if (research.isNotEmpty) 'carne_asada/': null,
     for (final e in research.entries) 'carne_asada/${e.key}': e.value,
   };
@@ -55,7 +52,6 @@ Future<String> storeProfilePackage(
   Profile profile,
   Directory dir, {
   Map<String, String> patches = const {},
-  Map<String, String> adapters = const {},
   Map<String, String> research = const {},
 }) async {
   await dir.create(recursive: true);
@@ -64,7 +60,6 @@ Future<String> storeProfilePackage(
     zipProfilePackage(
       profile,
       patches: patches,
-      adapters: adapters,
       research: research,
     ),
     flush: true,

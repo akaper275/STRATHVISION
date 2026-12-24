@@ -70,7 +70,7 @@ class CarneFixture {
     marks: marks ?? (path) async => [],
     write:
         write ??
-        (profile, patches, adapters, research) async =>
+        (profile, patches, research) async =>
             throw StateError('Unexpected profile save'),
     fingerprint: fingerprint,
     athletes: athletes,

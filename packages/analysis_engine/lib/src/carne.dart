@@ -195,9 +195,10 @@ class Meters {
   final double good, great, excellent;
 }
 
-/// A CARNE ASADA session on one profile (desktop only). Edits the
-/// phase-conditioned mixture (per-metric center/spread/weight) and its
-/// residual exemplars under hard bounds; the phone never runs this.
+/// A CARNE ASADA session on one profile (desktop only). Runs a constrained,
+/// greedy heuristic adaptation loop over per-metric 1D Gaussian baselines
+/// (center/spread/weight) and scalar fallback exemplars, bounded by the
+/// coach's per-metric min/max range. The phone never runs this.
 class CarneSession {
   CarneSession({
     required this.pack,
@@ -241,16 +242,17 @@ class CarneSession {
   final String Function(String phase)? phaseLabel;
   final String Function(String metric)? metricLabel;
 
-  /// The mixture being edited.
+  /// Per-metric baseline parameters (center/spread/weight) being edited.
   final Map<String, ProfileMetric> mixture;
 
-  /// Residual exemplars: extra mixture components from marked strokes.
+  /// Fallback exemplars: extra per-metric centers from marked strokes.
   final List<ReferenceClip> exemplars;
 
-  /// The coach's own strokes: define the hull and the held-out set.
+  /// The coach's own strokes: define the min/max bounds and internal check set.
   final List<ReferenceClip> coachStrokes;
 
-  /// Coach hull: per metric, the range of the coach's own strokes.
+  /// Per-metric [min, max] range of the coach's own strokes (stored as `hull`
+  /// in JSON for format compatibility).
   final Map<String, (double, double)> hull = {};
   List<Map<String, double>> heldOut = const [];
   double _initialHeldOutScore = 0;

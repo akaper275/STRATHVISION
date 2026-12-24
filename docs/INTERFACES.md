@@ -48,9 +48,8 @@ A profile is a directory or zip containing at minimum:
 ```
 
 Additional required/optional objects:
-- `specialist_patches/` — versioned residual patches (e.g. slope_residual_vN.patch)
-- `adapters/` — compile-once adapters (e.g. usable_footage.paw)
-- `carne_asada/` — research logs and mixture edit deltas (desktop-only, never required for inference)
+- `specialist_patches/` — versioned residual-head patches (e.g. slope_residual_vN.patch)
+- `carne_asada/` — research logs and parameter-adaptation deltas (desktop-only, never required for inference)
 - Reference frame indices or thumbnail paths
 
 The JSON above is the minimum required contract for inference.
@@ -195,29 +194,12 @@ With `threshold`, each output is a yes/no decision. Without it, the outputs comp
 
 Inputs that are absent count as 0.
 
-## Compiled Adapter (`adapters/<name>.paw`)
+## Deterministic Pack Rules (`packages/analysis_engine/lib/src/rules.dart`)
 
-A tiny local model, JSON despite the extension. Inference runs it with no LLM call.
+The former LLM-compiled `.paw` adapter format is retired. Legacy packages containing an `adapters/` directory remain readable (the directory is ignored). At inference, two deterministic, pack-driven rules run locally with no external compiler:
 
-```json
-{
-  "format": "paw/1", "adapter": "usable_footage", "kind": "logistic",
-  "pack_id": "string", "event_id": "string", "spec_hash": "16 hex chars",
-  "compiled_by": "model id", "compiled_at": "iso8601", "threshold": 0.5,
-  "outputs": { "usable": { "bias": -20.0, "weights": { "pose_confidence": 10.0 } } }
-}
-```
-
-- `score = sigmoid(bias + Σ weight·input)`.
-- An adapter is skipped, with a warning, when:
-  - its `spec_hash` no longer matches the pack's spec, so it is stale and must be recompiled
-  - it belongs to another pack or event
-  - the file is unreadable (`ADAPTER_COMPILE_FAILED`)
-- Compiling fails with `ADAPTER_COMPILE_FAILED` (`details.problems`) when the result uses unknown inputs, has the wrong outputs, or still misses examples after the compiler has been given the mismatches.
-
-At inference:
-- When `usable_footage` says no, the comparison carries the warning "This clip is below the usable threshold."
-- `priority_scorer`'s winner is shown as the suggested focus.
+- `isUsableFootage(vector, pack, implementConfidence: ...)`: checks `poseConfidenceSummary >= pack.minCriticalPoseConfidence`, `implementConfidence >= 0.5`, and every phase in `pack.criticalPhases` at `confidence >= 0.4`. When false, the comparison carries the warning `"This clip is below the usable threshold."`
+- `suggestPriorityAttribute(comparison, pack)`: ranks attributes in `pack.attributeMetrics` by mean distance (in coach spreads) across reliably measured metrics (`confidence >= 0.6`), returning the top attribute (alphabetical tie-break) or `null` when no attribute has all constituent metrics reliably measured.
 
 **Stroke and attribute fields** (optional per event):
 
@@ -549,7 +531,7 @@ All analysis operations return either a success payload matching the schemas abo
 
 ```json
 {
-  "error_code": "INSUFFICIENT_CLIPS | LOW_POSE_CONFIDENCE | PHASE_DETECTION_FAILED | SCHEMA_MISMATCH | PROFILE_NOT_READY | PATCH_REJECTED | ADAPTER_COMPILE_FAILED | ANALYSIS_UNAVAILABLE",
+  "error_code": "INSUFFICIENT_CLIPS | LOW_POSE_CONFIDENCE | PHASE_DETECTION_FAILED | SCHEMA_MISMATCH | PROFILE_NOT_READY | PATCH_REJECTED | ANALYSIS_UNAVAILABLE",
   "message": "string",
   "details": {}
 }
@@ -560,7 +542,7 @@ All analysis operations return either a success payload matching the schemas abo
 - Metric schema changes require a new `metric_schema_version`.
 - Profiles built under an old schema may not be scored against clips using a new schema without an explicit migration step.
 - Profile versions are strictly increasing. Old versions remain readable.
-- Specialist patches and adapters version independently inside the package.
+- Residual-head patches version independently inside the package.
 
 ## Audit hardening contract (2026-11-06)
 

@@ -113,12 +113,11 @@ void main() {
     final h2 = profileHealth(
         bundle: ProfileBundle(
             profile: old,
-            patchFiles: const {'slope_residual_v1.patch': '{bad'},
-            adapterFiles: const {'usable_footage.paw': '{bad'}),
+            patchFiles: const {'slope_residual_v1.patch': '{bad'}),
         events: events,
         comparisons: 0);
     final bad = {for (final h in h2.where((h) => !h.ok)) h.label};
-    expect(bad, containsAll(['Needs rebuild', '1 patch rejected', 'Adapters out of date']));
+    expect(bad, containsAll(['Needs rebuild', '1 patch rejected']));
 
     final foreign = Profile.fromJson({...coach.toJson(), 'pack_id': 'olympic_lifting'});
     expect(profileHealth(bundle: ProfileBundle(profile: foreign, patchFiles: const {}),

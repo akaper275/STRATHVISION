@@ -844,7 +844,7 @@ class _Comparison extends StatelessWidget {
   final PackInfo pack;
   final String profileLabel;
 
-  /// From the package's priority adapter.
+  /// From deterministic pack-driven priority scoring.
   final String? focus;
 
   @override

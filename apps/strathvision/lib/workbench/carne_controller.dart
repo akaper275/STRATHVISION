@@ -56,7 +56,6 @@ typedef MarksLookup = Future<List<Mark>> Function(String path);
 typedef ResearchWriter = Future<String> Function(
   Profile profile,
   Map<String, String> patches,
-  Map<String, String> adapters,
   Map<String, String> research,
 );
 
@@ -1027,7 +1026,6 @@ class CarneController extends ChangeNotifier {
       },
       'base_profile_snapshot': bundle.profile.toJson(),
       'patches_sha256_canonical_json': canonicalHash(bundle.patchFiles),
-      'adapters_sha256_canonical_json': canonicalHash(bundle.adapterFiles),
       'settings': settings,
       'settings_sha256_canonical_json': canonicalHash(settings),
       'analysis_pipeline': {
@@ -1170,7 +1168,7 @@ class CarneController extends ChangeNotifier {
         metrics: p0.metrics,
         referenceClips: p0.referenceClips,
       );
-      savedPath = await write(next, bundle.patchFiles, bundle.adapterFiles, {
+      savedPath = await write(next, bundle.patchFiles, {
         'mixture_edits_v$version.json': const JsonEncoder.withIndent('  ')
             .convert(session.editsLog(version: version, sessionId: sessionId)),
       });

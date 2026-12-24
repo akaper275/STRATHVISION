@@ -114,8 +114,6 @@ class ClipAnalysis {
 
 bool suggestHigherFrameRate(ClipAnalysis a, double fps) =>
     fps < 50 && a.strokes >= 3 && a.usableStrokes < 0.6 * a.strokes;
-const usableAdapter = 'usable_footage';
-const priorityAdapter = 'priority_scorer';
 
 /// Optional analysis, independent of the video review controls.
 class AnalysisController extends ChangeNotifier {
@@ -255,13 +253,11 @@ class AnalysisController extends ChangeNotifier {
       final choice = _selected;
       ProfileBundle? bundle;
       var patches = PatchSet.empty;
-      var adapters = AdapterSet.empty;
       _profileError = null;
       if (choice != null) {
         try {
           bundle = _bundles[choice.key] ??= await loadBundle(choice.path);
           patches = loadPatches(bundle.patchFiles, headsFor(pack));
-          adapters = loadAdapters(bundle.adapterFiles, pack, pack.adapters);
         } on AnalysisError catch (e) {
           _profileError = e;
         }
@@ -288,15 +284,11 @@ class AnalysisController extends ChangeNotifier {
       String? focus;
       bool? usable;
       if (outcome is AnalysisSuccess && bundle != null) {
-        final pre = adapterInputs(
+        usable = isUsableFootage(
           outcome.vector,
+          pack,
           implementConfidence: detail.implementConfidence,
-          fps: fps,
         );
-        usable = adapters.adapters[usableAdapter]
-            ?.decide(pre)
-            .values
-            .every((v) => v);
         comparison = compare(
           vector: outcome.vector,
           profile: bundle.profile,
@@ -309,27 +301,10 @@ class AnalysisController extends ChangeNotifier {
           phaseLabel: phaseLabel,
           extraWarnings: [
             if (usable == false) 'This clip is below the usable threshold.',
-            ...adapters.rejected,
           ],
         );
         if (comparison is ComparisonSuccess) {
-          final scorer = adapters.adapters[priorityAdapter];
-          if (scorer != null) {
-            focus = scorer.top(
-              adapterInputs(
-                outcome.vector,
-                implementConfidence: detail.implementConfidence,
-                comparison: comparison.result,
-                fps: fps,
-              ),
-            );
-            final keys = pack.attributeMetrics[focus] ?? const <String>[];
-            final reliable = comparison.result.rankedDeltas
-                .where((d) => d.confidence >= lowConfidence)
-                .map((d) => d.metricKey)
-                .toSet();
-            if (keys.isEmpty || !keys.every(reliable.contains)) focus = null;
-          }
+          focus = suggestPriorityAttribute(comparison.result, pack);
           step = 'Saving the comparison';
           await saveResult?.call(comparison.result);
         }

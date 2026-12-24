@@ -1,12 +1,12 @@
 # CARNE ASADA
 
-Desktop-only nested research project. Recursive weight-space editor for the phase-conditioned Gaussian mixture + residual exemplars.
+Desktop-only nested research project. Constrained online parameter adaptation over per-metric 1D Gaussian baselines (`center`, `spread`, `weight`) and scalar fallback exemplars, bounded by the coach's per-metric `[min, max]` range.
 
 **Not part of the normal app surface.** The athlete-facing product never depends on CARNE ASADA succeeding.
 
 ## Research Question (this subsystem)
 
-Can a constrained, evidence-bounded weight-space loop improve a phase-conditioned style mixture from coach marks and per-stroke red/green feedback without full retraining or leaving the coach hull?
+Can a constrained, greedy heuristic parameter loop improve agreement with coach marks and per-stroke red/green feedback without full retraining or leaving the coach's per-metric min/max bounds?
 
 ## Ingestion Playground
 
@@ -27,11 +27,11 @@ Optional “chaos” toggle (off by default) loosens the hull constraint for one
 
 ## Loop (strict)
 
-1. Diagnose largest residual on the current priority attribute from current mixture vs recent marks.
-2. Propose one sparse update: shift μ, scale one covariance direction, adjust w, or add/remove one residual exemplar.
-3. Evaluate only on the priority attribute + small held-out set of coach strokes.
-4. Accept only if the attribute improves and the rest of the mixture stays inside the coach hull (or soft personal pull).
-5. Log the delta as a new package version with the one-sentence explanation.
+1. Diagnose the largest per-metric residual on the current priority attribute between green-marked strokes and the current baseline.
+2. Propose one sparse heuristic update: shift `center`, shrink `spread` (after 3+ red marks), increase `weight`, or add/adjust/drop one scalar fallback exemplar.
+3. Evaluate on the priority attribute marks plus a 1-in-4 subsample of the coach's reference strokes (internal check; out-of-sample validity requires an independent session holdout).
+4. Accept only if priority-attribute agreement improves by at least 0.005, the coach-stroke check stays within 95% of baseline, and the update remains inside the coach's per-metric `[min, max]` bounds (stored as `hull` in JSON).
+5. Log the delta as a new package version with a one-sentence explanation.
 
 Max 5–10 accepted edits per session. Low-confidence or below-threshold clips ignored until baseline met.
 
@@ -61,7 +61,7 @@ After working desktop build: upload all race and training footage of Matthew Gur
 
 - Running on phone.
 - Unbounded edits.
-- Replacing the specialist-net harness or compile-once adapters.
+- Replacing the residual-head harness or deterministic pack rules.
 - Being required for any athlete-facing feature.
 
 Visual line, arrow and angle annotations belong to the [review workspace](UI_REDESIGN_CONTRACT.md#footage-first-persistence-and-clocks). Only explicitly saved and provenance-bound coaching grades enter the existing feedback flow.

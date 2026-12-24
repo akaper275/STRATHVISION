@@ -18,7 +18,7 @@ import 'package:analysis_engine/analysis_engine.dart'
 
 /// Export choices (DECISIONS.md "Coaching Packages and Remote").
 enum ExportChoice {
-  /// Default: profile, specialist patches, adapters.
+  /// Default: profile and specialist patches.
   profileOnly('Coaching profile only'),
 
   /// Plus the red/green marks on this event's attributes (no video, no paths).
@@ -84,13 +84,11 @@ Future<ExportPlan> planExport(
     ...b.profile.packageEntries(),
     for (final e in b.patchFiles.entries)
       'specialist_patches/${e.key}': e.value,
-    for (final e in b.adapterFiles.entries) 'adapters/${e.key}': e.value,
   };
   final summary = <String>[
     '${b.profile.coachName} · v${b.profile.version}: ${b.profile.metrics.length} measurements, '
         '${b.profile.sourceClipCount} clips',
     if (b.patchFiles.isNotEmpty) '${b.patchFiles.length} specialist patch(es)',
-    if (b.adapterFiles.isNotEmpty) '${b.adapterFiles.length} adapter(s)',
   ];
   if (choice != ExportChoice.profileOnly) {
     final marks = <Map<String, Object?>>[];
@@ -208,7 +206,6 @@ Future<String> applyImport(
         zipProfilePackage(
           bundle.profile,
           patches: bundle.patchFiles,
-          adapters: bundle.adapterFiles,
         ),
         flush: true,
       );

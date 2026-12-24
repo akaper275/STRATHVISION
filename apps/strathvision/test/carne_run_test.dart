@@ -321,7 +321,7 @@ void main() {
       var profileWrites = 0;
       final c = fixture.controller(
         probe: (path) async => null,
-        write: (profile, patches, adapters, research) async {
+        write: (profile, patches, research) async {
           profileWrites++;
           return 'unexpected';
         },

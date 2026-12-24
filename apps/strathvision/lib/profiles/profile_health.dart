@@ -11,8 +11,8 @@ class HealthItem {
 }
 
 /// Health of an installed profile against the packs on this device:
-/// quality gates, clip count, measurement schema, patches, adapters, and
-/// how much it has been used.
+/// quality gates, clip count, measurement schema, patches, and how much it
+/// has been used.
 List<HealthItem> profileHealth({
   required ProfileBundle bundle,
   required List<PackInfo> events,
@@ -40,12 +40,6 @@ List<HealthItem> profileHealth({
     items.add(set.rejected.isEmpty
         ? HealthItem('Patch ${set.appliedNames.join(', ')}', ok: true)
         : HealthItem('${set.rejected.length} patch rejected', ok: false));
-  }
-  if (bundle.adapterFiles.isNotEmpty) {
-    final set = loadAdapters(bundle.adapterFiles, pack, pack.adapters);
-    items.add(set.rejected.isEmpty
-        ? HealthItem('${set.adapters.length} adapters', ok: true)
-        : const HealthItem('Adapters out of date', ok: false));
   }
   items.add(HealthItem(
       comparisons == 0 ? 'Not used yet' : '$comparisons comparisons', ok: true));

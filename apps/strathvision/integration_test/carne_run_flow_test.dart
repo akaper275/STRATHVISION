@@ -49,7 +49,7 @@ void main() {
         probe: (path) async => path.endsWith('broken.mov')
             ? null
             : const ClipInfo(durationMs: 60000, fps: 30),
-        write: (profile, patches, adapters, research) async {
+        write: (profile, patches, research) async {
           profileWrites++;
           return 'unexpected';
         },

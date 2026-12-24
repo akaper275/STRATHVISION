@@ -140,15 +140,15 @@ void main() {
     expect(find.byKey(const Key('build-ready')), findsOneWidget);
     expect(find.text('Synthetic Coach · v1 is ready'), findsOneWidget);
 
-    // Stored package: zip with profile.json + empty specialist_patches/ and
-    // adapters/, and the manifest validates against INTERFACES.md.
+    // Stored package: zip with profile.json + empty specialist_patches/,
+    // and the manifest validates against INTERFACES.md.
     final files = store.listSync().whereType<File>().toList();
     expect(files, hasLength(1));
     final zip = ZipDecoder().decodeBytes(files.single.readAsBytesSync());
     final names = zip.files.map((f) => f.name).toList();
     expect(
       names,
-      containsAll(['profile.json', 'specialist_patches/', 'adapters/']),
+      containsAll(['profile.json', 'specialist_patches/']),
     );
     final manifest = jsonDecode(
       utf8.decode(

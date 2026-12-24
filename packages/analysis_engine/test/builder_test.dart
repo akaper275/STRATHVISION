@@ -121,8 +121,7 @@ void main() {
       expect(jsonEncode(back.toJson()), jsonEncode(profile.toJson()));
     });
 
-    test('package has profile.json and empty specialist_patches/ and adapters/',
-        () async {
+    test('package has profile.json and empty specialist_patches/', () async {
       final b = coach(42);
       final out = b.build(
           coachName: 'C',
@@ -131,9 +130,8 @@ void main() {
           now: now) as BuildReady;
       final entries = out.profile.packageEntries();
       expect(entries.keys,
-          unorderedEquals(['profile.json', 'specialist_patches/', 'adapters/']));
+          unorderedEquals(['profile.json', 'specialist_patches/']));
       expect(entries['specialist_patches/'], isNull);
-      expect(entries['adapters/'], isNull);
       expect(validateProfile(jsonDecode(entries['profile.json']!)), isEmpty);
     });
 
