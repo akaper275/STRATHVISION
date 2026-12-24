@@ -74,7 +74,9 @@ def sha256(path):
 
 def verify_file(path, expected_hash, expected_bytes):
     if path.stat().st_size != expected_bytes or sha256(path) != expected_hash:
-        raise ValueError(f"Integrity mismatch: {path}. Preserve/remove it manually before retrying.")
+        raise ValueError(
+            f"Integrity mismatch: {path}. Preserve/remove it manually before retrying."
+        )
 
 
 def download_model(path):
@@ -85,8 +87,13 @@ def download_model(path):
     fd, temporary = tempfile.mkstemp(prefix=".model-", dir=path.parent)
     temporary = Path(temporary)
     try:
-        request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "STRATHVISION-local-transcriber-setup/1"})
-        with os.fdopen(fd, "wb") as output, urllib.request.urlopen(request, timeout=120) as response:
+        request = urllib.request.Request(
+            MODEL_URL, headers={"User-Agent": "STRATHVISION-local-transcriber-setup/1"}
+        )
+        with (
+            os.fdopen(fd, "wb") as output,
+            urllib.request.urlopen(request, timeout=120) as response,
+        ):
             received = 0
             while chunk := response.read(1024 * 1024):
                 received += len(chunk)
@@ -106,13 +113,28 @@ def run(arguments, *, capture=False):
 def prepare_source(source):
     if not source.exists():
         run(["git", "init", str(source)])
-        run(["git", "-C", str(source), "fetch", "--depth", "1", SOURCE_URL, SOURCE_COMMIT])
+        run(
+            [
+                "git",
+                "-C",
+                str(source),
+                "fetch",
+                "--depth",
+                "1",
+                SOURCE_URL,
+                SOURCE_COMMIT,
+            ]
+        )
         run(["git", "-C", str(source), "checkout", "--detach", "FETCH_HEAD"])
     if not (source / ".git").is_dir():
         raise ValueError(f"Source directory is not the expected Git checkout: {source}")
-    commit = run(["git", "-C", str(source), "rev-parse", "HEAD"], capture=True).stdout.strip()
+    commit = run(
+        ["git", "-C", str(source), "rev-parse", "HEAD"], capture=True
+    ).stdout.strip()
     if commit != SOURCE_COMMIT:
-        raise ValueError("Existing source is not the pinned commit; use a fresh destination")
+        raise ValueError(
+            "Existing source is not the pinned commit; use a fresh destination"
+        )
     run(["git", "-C", str(source), "diff", "--exit-code", "HEAD", "--"])
 
 
@@ -130,15 +152,37 @@ def write_json(path, data):
 def install(destination, jobs):
     for command in ("git", "cmake"):
         if not shutil.which(command):
-            raise ValueError(f"Install {command} and a C/C++ compiler before running setup")
+            raise ValueError(
+                f"Install {command} and a C/C++ compiler before running setup"
+            )
     destination = destination.expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     source = destination / "source"
     build = destination / "build"
     prepare_source(source)
-    run(["cmake", "-S", str(source), "-B", str(build),
-         *[f"-D{key}={value}" for key, value in CMAKE_OPTIONS.items()]])
-    run(["cmake", "--build", str(build), "--config", "Release", "--target", "whisper-cli", "--parallel", str(jobs)])
+    run(
+        [
+            "cmake",
+            "-S",
+            str(source),
+            "-B",
+            str(build),
+            *[f"-D{key}={value}" for key, value in CMAKE_OPTIONS.items()],
+        ]
+    )
+    run(
+        [
+            "cmake",
+            "--build",
+            str(build),
+            "--config",
+            "Release",
+            "--target",
+            "whisper-cli",
+            "--parallel",
+            str(jobs),
+        ]
+    )
     name = "whisper-cli.exe" if os.name == "nt" else "whisper-cli"
     candidates = [build / "bin" / "Release" / name, build / "bin" / name]
     executable = next((path for path in candidates if path.is_file()), None)
@@ -148,12 +192,18 @@ def install(destination, jobs):
     if version != f"whisper.cpp version: {VERSION}":
         raise ValueError(f"Unexpected runtime version: {version}")
     model = destination / "models" / "ggml-base.bin"
-    print(f"Downloading/verifying pinned multilingual model ({MODEL_BYTES} bytes)", flush=True)
+    print(
+        f"Downloading/verifying pinned multilingual model ({MODEL_BYTES} bytes)",
+        flush=True,
+    )
     download_model(model)
     licenses = destination / "licenses"
     licenses.mkdir(exist_ok=True)
     shutil.copyfile(source / "LICENSE", licenses / "whisper.cpp-MIT.txt")
-    shutil.copyfile(Path(__file__).with_name("MODEL-LICENSE.txt"), licenses / "Whisper-model-MIT.txt")
+    shutil.copyfile(
+        Path(__file__).with_name("MODEL-LICENSE.txt"),
+        licenses / "Whisper-model-MIT.txt",
+    )
     manifest = {
         "format": "local-transcriber/1",
         "engine": "whisper.cpp",
@@ -183,7 +233,12 @@ def install(destination, jobs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--destination", type=Path, required=True, help="User-chosen local installation directory")
+    parser.add_argument(
+        "--destination",
+        type=Path,
+        required=True,
+        help="User-chosen local installation directory",
+    )
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     args = parser.parse_args()
     if not 1 <= args.jobs <= 64:
@@ -191,7 +246,10 @@ def main():
     try:
         install(args.destination, args.jobs)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"Setup failed: {error}\nNo app configuration was selected automatically.\n")
+        parser.exit(
+            1,
+            f"Setup failed: {error}\nNo app configuration was selected automatically.\n",
+        )
 
 
 if __name__ == "__main__":

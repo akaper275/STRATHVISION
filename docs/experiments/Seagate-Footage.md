@@ -46,7 +46,7 @@ The real CUDA fit completed 1,000 steps; validation selected step 600 and score 
 
 Expanded supervision increased recall while introducing many more incorrect boxes at the independently selected validation thresholds. The 1.4 percentage-point F1 increase is exploratory, not an independently tested improvement. Correlated neighboring frames do not equal new recording sessions. No old-test re-score or app promotion was performed. The conditional athlete ROI and lack of clear empty validation frames still limit the claim.
 
-The [weights](evaluation/seagate/axe/axe-faster.pt), [training metadata and checkpoint history](evaluation/seagate/axe/axe-faster.json), [validation predictions](evaluation/seagate/axe/validation.json), and [fit log](evaluation/seagate/axe/fit.log) preserve the result. The separate weightlifting result follows below.
+The [training metadata and checkpoint history](evaluation/seagate/axe/axe-faster.json), [validation predictions](evaluation/seagate/axe/validation.json), and [fit log](evaluation/seagate/axe/fit.log) preserve the result; the 76 MB detector delta (`axe-faster.pt`, SHA-256 `336dc82e57dd64c6784c980a24efa6e18303f2599b562688134ca8460d149b7d`) is archived outside Git. The separate weightlifting result follows below.
 
 
 ## Barbell pilot frozen before fitting
@@ -71,7 +71,7 @@ A retained prediction must overlap the reference at IoU ≥ 0.5. A misplaced ret
 
 Post-test visual inspection found eight matches among ten loaded-bar references and only one among five unloaded-bar references. The six misses include thin horizontal, diagonal and end-on bars, a bench-press view whose box covered only part of the implement, and an oversized box with IoU 0.494. That last case is close to the fixed cutoff and emphasizes sensitivity to approximate single-reviewer boxes. This breakdown is descriptive after testing; the labels, cutoff and scores remain unchanged. A bounding box alone does not measure shaft centerline, plate centers, calibrated bar path, lift phases or coaching quality.
 
-Published evidence: [weights](evaluation/seagate/weightlifting/barbell.pt), [training metadata](evaluation/seagate/weightlifting/barbell.json), [training log](evaluation/seagate/weightlifting/fit.log), [model freeze](evaluation/seagate/weightlifting/freeze.json), [validation predictions](evaluation/seagate/weightlifting/validation.json), [test references](evaluation/seagate/weightlifting/test-reference.json), [test image hashes](evaluation/seagate/weightlifting/test-image-hashes.json) and [first frozen test predictions](evaluation/seagate/weightlifting/test.json). Both detectors remain research artifacts; the app still uses its existing implement proxy.
+Published evidence: [training metadata](evaluation/seagate/weightlifting/barbell.json), [training log](evaluation/seagate/weightlifting/fit.log), [model freeze](evaluation/seagate/weightlifting/freeze.json), [validation predictions](evaluation/seagate/weightlifting/validation.json), [test references](evaluation/seagate/weightlifting/test-reference.json), [test image hashes](evaluation/seagate/weightlifting/test-image-hashes.json) and [first frozen test predictions](evaluation/seagate/weightlifting/test.json); the 76 MB checkpoint delta (`barbell.pt`, SHA-256 `eff730bdfc5ba9a508b7eaf6bc963737d347f0af8aac9a07805b1a5fbb220fb2`) is archived outside Git. Both detectors remain research artifacts; the app still uses its existing implement proxy.
 
 ## Reproduce the barbell experiment
 

@@ -57,12 +57,16 @@ def verify_remote(local: dict, remote: dict) -> None:
     if remote.get("size") != local["size_bytes"]:
         raise RuntimeError(f"Remote asset has wrong size: {local['asset_name']}")
     if remote.get("digest") != f"sha256:{local['sha256']}":
-        raise RuntimeError(f"Remote asset has wrong or unavailable checksum: {local['asset_name']}")
+        raise RuntimeError(
+            f"Remote asset has wrong or unavailable checksum: {local['asset_name']}"
+        )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True, help="Original Gurr Academy directory")
+    parser.add_argument(
+        "--source", type=Path, required=True, help="Original Gurr Academy directory"
+    )
     parser.add_argument("--manifest-out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -73,11 +77,15 @@ def main() -> None:
     if not source.is_dir() or "Gurr Academy" != source.name:
         raise SystemExit("Expected the mounted original Gurr Academy directory")
     if not source.is_relative_to(Path("/run/media")):
-        raise SystemExit("Source must be the mounted external drive, not a local substitute")
+        raise SystemExit(
+            "Source must be the mounted external drive, not a local substitute"
+        )
 
     files = sorted(path for path in source.rglob("*") if path.is_file())
     if not files or any(path.suffix.lower() not in SUFFIXES for path in files):
-        raise SystemExit("Source is empty or contains an unexpected file type; review before archiving")
+        raise SystemExit(
+            "Source is empty or contains an unexpected file type; review before archiving"
+        )
     if any(path.stat().st_size >= MAX_ASSET_BYTES for path in files):
         raise SystemExit("At least one file exceeds GitHub's per-asset release limit")
     names = [asset_name(path.relative_to(source)) for path in files]
@@ -93,7 +101,12 @@ def main() -> None:
     if not release["draft"] or release["target_commitish"] != "implementation":
         raise SystemExit("Expected the implementation-branch draft release")
     release_id = release["id"]
-    catalog = {"format": "strathvision-original-footage-release/1", "repo": REPO, "tag": TAG, "files": []}
+    catalog = {
+        "format": "strathvision-original-footage-release/1",
+        "repo": REPO,
+        "tag": TAG,
+        "files": [],
+    }
     with tempfile.TemporaryDirectory(prefix="strathvision-release-assets-") as staging:
         for index, path in enumerate(files, 1):
             relative = path.relative_to(source)
@@ -120,8 +133,14 @@ def main() -> None:
 
     args.manifest_out.parent.mkdir(parents=True, exist_ok=True)
     args.manifest_out.write_text(json.dumps(catalog, indent=2) + "\n")
-    print(f"Verified {len(files)} public release assets; manifest: {args.manifest_out}", flush=True)
-    print("Release is still a draft; review and publish it after committing the manifest.", flush=True)
+    print(
+        f"Verified {len(files)} public release assets; manifest: {args.manifest_out}",
+        flush=True,
+    )
+    print(
+        "Release is still a draft; review and publish it after committing the manifest.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

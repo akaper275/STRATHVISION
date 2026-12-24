@@ -11,3 +11,8 @@ research-data/
 *.p12
 *.mobileprovision
 /apple-signing/
+
+# Research model checkpoints stay outside Git (track hashes in metadata/JSON instead).
+*.pt
+*.pth
+*.ckpt

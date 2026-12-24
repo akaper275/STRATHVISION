@@ -11,7 +11,9 @@ class RemoteAssetTests(unittest.TestCase):
         later_asset = {"name": "clip-100.mp4", "state": "uploaded"}
         pages = [first_page, [later_asset]]
 
-        with patch.object(archive_gurr_release, "command", return_value=json.dumps(pages)) as command:
+        with patch.object(
+            archive_gurr_release, "command", return_value=json.dumps(pages)
+        ) as command:
             assets = archive_gurr_release.remote_assets(42)
 
         command.assert_called_once_with(

@@ -8,7 +8,9 @@ import unittest
 from unittest.mock import patch
 
 
-spec = importlib.util.spec_from_file_location("transcription_setup", Path(__file__).with_name("setup.py"))
+spec = importlib.util.spec_from_file_location(
+    "transcription_setup", Path(__file__).with_name("setup.py")
+)
 setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
 
@@ -27,8 +29,13 @@ class SetupSafetyTest(unittest.TestCase):
     def test_oversized_download_never_becomes_installed_model(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ggml-base.bin"
-            with patch.object(setup, "MODEL_BYTES", 3), patch.object(
-                setup.urllib.request, "urlopen", return_value=io.BytesIO(b"oversized")
+            with (
+                patch.object(setup, "MODEL_BYTES", 3),
+                patch.object(
+                    setup.urllib.request,
+                    "urlopen",
+                    return_value=io.BytesIO(b"oversized"),
+                ),
             ):
                 with self.assertRaisesRegex(ValueError, "exceeded"):
                     setup.download_model(path)
@@ -37,8 +44,11 @@ class SetupSafetyTest(unittest.TestCase):
     def test_hash_mismatch_never_becomes_installed_model(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ggml-base.bin"
-            with patch.object(setup, "MODEL_BYTES", 3), patch.object(
-                setup.urllib.request, "urlopen", return_value=io.BytesIO(b"bad")
+            with (
+                patch.object(setup, "MODEL_BYTES", 3),
+                patch.object(
+                    setup.urllib.request, "urlopen", return_value=io.BytesIO(b"bad")
+                ),
             ):
                 with self.assertRaisesRegex(ValueError, "Integrity mismatch"):
                     setup.download_model(path)
