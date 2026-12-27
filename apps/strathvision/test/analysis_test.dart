@@ -590,4 +590,75 @@ void main() {
 
     await unmountApp(tester);
   });
+
+  test('completed empty rerun clears stale landmarks while cancellation preserves them', () async {
+    final a = _FpsPlayer(30);
+    final b = _FpsPlayer(30);
+    final ws = WorkspaceController(
+      project: const Project(projectId: 'lm-clear', name: 'Landmarks'),
+      store: _MemStore(),
+      playerA: a,
+      playerB: b,
+    );
+    await ws.loadClip(Stage.a, '/lm-clear.mp4');
+    final clipId = ws.clipOn(Stage.a)!.clipId;
+
+    var mode = 'with-landmarks';
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    final analysis = AnalysisController(
+      workspace: ws,
+      pack: pack,
+      run: (_, _, _) async => throw UnimplementedError(),
+      runCancellable: (clip, patches, reference, {cancel, onProgress, onLandmarks}) async {
+        if (mode == 'with-landmarks') {
+          onLandmarks?.call(0, List<double>.filled(66, 10.0), 100, 100);
+          return AnalysisDetail(
+            AnalysisFailure(
+              AnalysisError(ErrorCode.lowPoseConfidence, 'first'),
+            ),
+            const {},
+          );
+        }
+        if (mode == 'cancel') {
+          onLandmarks?.call(0, List<double>.filled(66, 20.0), 100, 100);
+          if (!started.isCompleted) started.complete();
+          await gate.future;
+          throw const AnalysisCancelledException();
+        }
+        // Completed run with zero emitted landmarks.
+        return AnalysisDetail(
+          AnalysisFailure(
+            AnalysisError(ErrorCode.lowPoseConfidence, 'empty'),
+          ),
+          const {},
+        );
+      },
+    );
+    addTearDown(() async {
+      analysis.dispose();
+      ws.dispose();
+      await a.dispose();
+      await b.dispose();
+    });
+
+    // 1. First run emits landmarks.
+    await analysis.analyze();
+    expect(analysis.landmarksFor(clipId), hasLength(1));
+
+    // 2. Cancelled rerun preserves previous landmarks.
+    mode = 'cancel';
+    final cancelRun = analysis.analyze();
+    await started.future;
+    analysis.cancel(clipId);
+    gate.complete();
+    await cancelRun;
+    expect(analysis.landmarksFor(clipId), hasLength(1));
+    expect(analysis.landmarksFor(clipId).single.xy.first, 10.0);
+
+    // 3. Completed rerun with no landmarks clears the stale cache.
+    mode = 'empty';
+    await analysis.analyze();
+    expect(analysis.landmarksFor(clipId), isEmpty);
+  });
 }

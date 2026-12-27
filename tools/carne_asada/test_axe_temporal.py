@@ -133,6 +133,85 @@ def test_load_video_rows_applies_window_start_offset(tmp_path, monkeypatch):
     assert rows[0]["has_temporal"] is True
 
 
+def test_load_video_rows_subtracts_trimmed_packet_source_start_s(tmp_path, monkeypatch):
+    import json
+
+    clip_a = tmp_path / "task_a.mp4"
+    clip_b = tmp_path / "task_b.mp4"
+    clip_a.write_bytes(b"placeholder")
+    clip_b.write_bytes(b"placeholder")
+    (tmp_path / "packet.json").write_text(
+        json.dumps(
+            {
+                "tasks": [
+                    {
+                        "clip_sha256": "abc",
+                        "media": "task_a.mp4",
+                        "source_start_s": 120.0,
+                        "duration_s": 8.0,
+                    },
+                    {
+                        "clip_sha256": "abc",
+                        "media": "task_b.mp4",
+                        "source_start_s": 240.0,
+                        "duration_s": 8.0,
+                    },
+                ]
+            }
+        )
+    )
+    doc = {
+        "format": "axe-reference/1",
+        "windows": [
+            {
+                "window_id": "w1",
+                "clip_sha256": "abc",
+                "split": "train",
+                "start_s": 120.0,
+                "duration_s": 8.0,
+                "rotation_cw": 0,
+                "search_roi": [0.0, 0.0, 1.0, 1.0],
+                "frames": [
+                    {
+                        "time_s": 0.25,
+                        "head_box": [0.2, 0.2, 0.4, 0.4],
+                        "visibility": "visible",
+                    }
+                ],
+            },
+            {
+                "window_id": "w2",
+                "clip_sha256": "abc",
+                "split": "train",
+                "start_s": 242.0,
+                "duration_s": 4.0,
+                "rotation_cw": 0,
+                "search_roi": [0.0, 0.0, 1.0, 1.0],
+                "frames": [
+                    {
+                        "time_s": 1.5,
+                        "head_box": [0.2, 0.2, 0.4, 0.4],
+                        "visibility": "visible",
+                    }
+                ],
+            },
+        ],
+    }
+    seen_calls = []
+
+    def fake_extract(video_path, time_s, dt_s=0.067, max_edge=960):
+        seen_calls.append((Path(video_path).name, time_s))
+        f = _make_frame(100, 120, dot=(36, 30))
+        return f, f, f
+
+    monkeypatch.setattr(axe_temporal, "extract_temporal_triplet", fake_extract)
+    rows = axe_temporal.load_video_rows(tmp_path, doc, "train")
+    assert seen_calls == [("task_a.mp4", 0.25), ("task_b.mp4", 3.5)]
+    assert len(rows) == 2
+    assert rows[0]["has_temporal"] is True
+    assert rows[1]["has_temporal"] is True
+
+
 @pytest.mark.skipif(
     importlib.util.find_spec("torch") is None
     or importlib.util.find_spec("torchvision") is None,

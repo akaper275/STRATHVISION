@@ -1098,7 +1098,7 @@ class PoseService {
           continue;
         }
         // Explicit target chosen at a later frame (e.g. via AthletePicker frame stepper).
-        if (target != null && chosen == null && windowEnd <= target.frame && windowEnd < n) {
+        if (target != null && chosen == null && f < target.frame && windowEnd < n) {
           windowEnd = math.min(n, windowEnd + (pickWindowSeconds * clip.fps).round());
           continue;
         }

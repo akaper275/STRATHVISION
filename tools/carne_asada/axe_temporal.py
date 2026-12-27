@@ -577,23 +577,47 @@ def load_video_rows(
 ) -> list[dict]:
     """Extracts true temporal (t - dt, t, t + dt) crops directly from local MP4 videos in a review packet."""
     packet = json.loads((packet_dir / "packet.json").read_text())
-    media_by_sha = {
-        t["clip_sha256"]: packet_dir / t["media"]
-        for t in packet.get("tasks", [])
-        if t.get("clip_sha256") and t.get("media")
-    }
+    tasks_by_sha: dict[str, list[dict]] = {}
+    for t in packet.get("tasks", []):
+        if t.get("clip_sha256") and t.get("media"):
+            tasks_by_sha.setdefault(t["clip_sha256"], []).append(t)
     rows = []
     for row in document["windows"]:
         if row["split"] != partition:
             continue
-        vid = media_by_sha.get(row["clip_sha256"])
-        if vid is None or not vid.exists():
+        candidates = tasks_by_sha.get(row["clip_sha256"], [])
+        if not candidates:
             raise ValueError(f"Missing local video for source {row['clip_sha256']}")
         start_s = float(row.get("start_s", 0.0))
+        task = next(
+            (
+                t
+                for t in candidates
+                if abs(float(t.get("source_start_s", 0.0)) - start_s) <= 1e-3
+            ),
+            None,
+        )
+        if task is None:
+            task = next(
+                (
+                    t
+                    for t in candidates
+                    if float(t.get("source_start_s", 0.0))
+                    <= start_s
+                    <= float(t.get("source_start_s", 0.0))
+                    + float(t.get("duration_s", float("inf")))
+                ),
+                candidates[0],
+            )
+        vid = packet_dir / task["media"]
+        if not vid.exists():
+            raise ValueError(f"Missing local video for source {row['clip_sha256']}")
+        packet_offset_s = float(task.get("source_start_s", 0.0))
         for frame in row["frames"]:
             source_time_s = start_s + float(frame["time_s"])
+            media_time_s = max(0.0, source_time_s - packet_offset_s)
             curr, prev_f, next_f = extract_temporal_triplet(
-                vid, source_time_s, dt_s=dt_s, max_edge=max_edge
+                vid, media_time_s, dt_s=dt_s, max_edge=max_edge
             )
             h, w = curr.shape[:2]
             a, b, c, d = pixels(row["search_roi"], w, h)

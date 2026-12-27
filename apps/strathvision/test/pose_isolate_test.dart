@@ -340,6 +340,32 @@ void main() {
     expect(track.candidatesFrame, 150);
   });
 
+  test('explicit target in final unsampled interval before window boundary still extends', () async {
+    final service = PoseService(
+      maxSampleRate: 15,
+      quarterTurns: 0,
+      workerFactory: () => PoseService.createIsolateWorkerForTest(_createTestBackend),
+      openGrabber: (_) async => _FakePoseGrabber(personFromFrame: 470),
+    );
+    addTearDown(service.dispose);
+
+    // durationMs=20000, fps=30 -> n=600, maxSampleRate=15 -> step=2.
+    // Pick window boundary after 3 windows is 480; frame 478 < 479 < windowEnd 480.
+    const clip = ClipSource(
+      clipId: 'window-boundary-target',
+      path: '/boundary.mp4',
+      durationMs: 20000,
+      fps: 30,
+    );
+    final track = await service.trackAthleteCancellable(
+      clip,
+      target: const AthleteTarget(quarterTurns: 0, frame: 479, x: 0.5, y: 0.5),
+    );
+
+    expect(track.track.frames, isNotEmpty);
+    expect(track.candidatesFrame, 479);
+  });
+
   test('peopleAt executes in worker isolate and honors cancellation', () async {
     final grabbers = <_FakePoseGrabber>[];
     final service = PoseService(

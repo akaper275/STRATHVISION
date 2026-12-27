@@ -457,6 +457,8 @@ class AnalysisController extends ChangeNotifier {
       if (isStale()) return;
       if (collectedLandmarks.isNotEmpty) {
         _landmarks[clip.clipId] = List.unmodifiable(collectedLandmarks);
+      } else {
+        _landmarks.remove(clip.clipId);
       }
       final outcome = detail.outcome;
       ComparisonOutcome? comparison;
