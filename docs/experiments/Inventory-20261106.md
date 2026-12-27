@@ -64,6 +64,6 @@ Then create a new plan with `splits.py plan` and verify it with `splits.py valid
 
 - **30 dataset tests passed locally**, including a generated real audiovisual clip, preservation checks, output containment, symlinks/FIFOs, directory-replacement races, per-file failures, mount changes, duplicate aliases, transitive leakage, prior-plan guards and command-line tamper rejection.
 - **74 historical research tests and five handoff tests passed locally**. Relative documentation links and whitespace checks passed.
-- [CI run 42187345385](https://github.com/SquirmyWormy275/STRATHVISION/actions/runs/42187345385) passed the research job (including the new suite) and engine/app test job on implementation commit `324dfb9`. Platform builds are separate acceptance checks; subsequent documentation/result commits receive their own CI runs.
+- [CI run 42187345385](https://github.com/akaper275/STRATHVISION/actions/runs/42187345385) passed the research job (including the new suite) and engine/app test job on implementation commit `324dfb9`. Platform builds are separate acceptance checks; subsequent documentation/result commits receive their own CI runs.
 
 No new model accuracy, coaching benefit, sports coverage or production readiness is claimed by these checks.

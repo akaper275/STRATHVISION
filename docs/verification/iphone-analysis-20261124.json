@@ -4,7 +4,7 @@
   "status": "release_ffi_export_defect_confirmed; replacement_not_yet_verified",
   "before": {
     "source_commit": "574ea3597c138c2d8c8b607127ea0330b93bfdc2",
-    "run_url": "https://github.com/SquirmyWormy275/STRATHVISION/actions/runs/45461413138",
+    "run_url": "https://github.com/akaper275/STRATHVISION/actions/runs/45461413138",
     "bundle_id": "com.strathvision.strathvision",
     "version": "1.0.0",
     "build": "1.63.1",
@@ -41,7 +41,7 @@
   "physical_iphone_acceptance": "Pending replacement build and user verification.",
   "expanded_regression": {
     "source_commit": "9afa916ac9b9e688b27b86972161306c39322a37",
-    "run_url": "https://github.com/SquirmyWormy275/STRATHVISION/actions/runs/45489989667",
+    "run_url": "https://github.com/akaper275/STRATHVISION/actions/runs/45489989667",
     "local_checks": {
       "app_passed": 222,
       "app_default_skipped": 1,
@@ -87,7 +87,7 @@
   },
   "interim_unsigned_archive": {
     "source_commit": "845182301b66bd2016eba85ad0ac31715035c1ac",
-    "run_url": "https://github.com/SquirmyWormy275/STRATHVISION/actions/runs/45486844873",
+    "run_url": "https://github.com/akaper275/STRATHVISION/actions/runs/45486844873",
     "job_id": 138777055834,
     "verified_at": "2026-11-24T21:15:36Z",
     "arch": "arm64",

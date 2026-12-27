@@ -5,7 +5,7 @@
   "app_version": "1.0.0",
   "sdk": "iphoneos27.2",
   "source_commit": "574ea3597c138c2d8c8b607127ea0330b93bfdc2",
-  "workflow_run": "https://github.com/SquirmyWormy275/STRATHVISION/actions/runs/45461413138",
+  "workflow_run": "https://github.com/akaper275/STRATHVISION/actions/runs/45461413138",
   "ipa_sha256": "b1fce392e793ec0994579067e29a88c7bb229c3ed1fdb1b569df58044964f399",
   "method": "Exact byte-marker search within the signed IPA, plus framework names. Positive markers identify packaged encryption-related code and metadata; they do not establish runtime use or legal classification.",
   "components": [

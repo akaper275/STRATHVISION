@@ -1,6 +1,6 @@
 # Gurr Academy tracking and stroke-timing pilot
 
-This pilot tests whether the system follows a spatially selected competitor within one shot and locates visible axe contacts. It uses a small visually reviewed subset of the five-part export. The reference annotations are produced by Codex from source frames without viewing model predictions; they are single-reviewer annotations, not independent expert ground truth. Coach review and a larger evaluation remain necessary.
+This pilot tests whether the system follows a spatially selected competitor within one shot and locates visible axe contacts. It uses a small visually reviewed subset of the five-part export. The reference annotations are produced from source frames without viewing model predictions; they are single-reviewer annotations, not independent expert ground truth. Coach review and a larger evaluation remain necessary.
 
 ## Protocol fixed before scoring
 
@@ -62,7 +62,7 @@ Test evidence: [baseline](evaluation/gurr-test-baseline.json), [revised input th
 
 ## Existing phase-code follow-up
 
-A separately captured copy of Claude's pre-existing, uncommitted engine changes replaces standing-block height events with reach/stop/release and segments at speed stops. It passes 108 engine tests and matches 3/7 contacts on the original development set, versus zero for the committed engine. Its code and parameters were not changed during this study.
+A separately captured copy of pre-existing, uncommitted engine changes replaces standing-block height events with reach/stop/release and segments at speed stops. It passes 108 engine tests and matches 3/7 contacts on the original development set, versus zero for the committed engine. Its code and parameters were not changed during this study.
 
 The follow-up uses three additional source recordings, excluded from both partitions of the first pilot. Its inputs, references and candidate source hashes were committed in `1d8058e` before follow-up inference. The 24-second set contains three annotated contacts in one clear training window, one pause window with zero contacts, and one rear-view tracking-only window with unknown contact timing. This is a narrow standing-block check, not broad validation on competition contacts.
 
@@ -78,7 +78,7 @@ The candidate helps this small training example, but it has one extra contact an
 
 Follow-up evidence: [inputs](evaluation/gurr-phase-inputs.json), [visual references](evaluation/gurr-phase-reference.json), [source freeze](evaluation/gurr-phase-freeze.json), [committed-engine results](evaluation/gurr-phase-baseline-results.json), and [candidate results](evaluation/gurr-phase-candidate-results.json).
 
-The [experimental candidate patch](evaluation/standing-block-phase-candidate.patch) preserves the existing engine changes and their tests without staging or overwriting the shared engine/app files. Applying it to an isolated checkout of `5861e2f` was checked to reproduce every recorded candidate library/pack hash. The follow-up freeze records the original pipeline freeze time separately from the follow-up commit time; inference configuration and references were fixed before scoring.
+An experimental candidate patch (`standing-block-phase-candidate.patch`, no longer retained in the repository) originally captured those engine changes and their tests without staging or overwriting the shared engine/app files; applying it to an isolated checkout of `5861e2f` reproduced every recorded candidate library/pack hash. The follow-up freeze records the original pipeline freeze time separately from the follow-up commit time; inference configuration and references were fixed before scoring.
 
 
 ## Reproduce and review

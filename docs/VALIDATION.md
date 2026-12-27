@@ -147,7 +147,7 @@ Across four six-second playback intervals at 1×, the engine reported 75–104 t
 
 ## Physical-device acceptance record
 
-Track outstanding devices in [issue #2](https://github.com/SquirmyWormy275/STRATHVISION/issues/2). Fill this record only from observed results:
+Track outstanding devices in [issue #2](https://github.com/akaper275/STRATHVISION/issues/2). Fill this record only from observed results:
 
 ```text
 Commit / build run / artifact SHA-256:
@@ -167,4 +167,4 @@ Desktop-only fitting/editing absent on phone:
 Evidence links and failures:
 ```
 
-Windows/macOS builds and unsigned iOS compilation cannot close these checks. Apple signing and actual target hardware are required. Live adapter compilation ([issue #5](https://github.com/SquirmyWormy275/STRATHVISION/issues/5)) was observed on 2026-11-11 through the Claude Code CLI path (`claude-code:claude-opus-5-5`, Claude Code 2.1.322, no API key). Both timber/underhand specs compiled on the first attempt and passed every pack example: `usable_footage` (5 examples) and `priority_scorer` (4). The `.paw` files then reloaded through `loadAdapters` with no compiler present and passed every example offline. Evidence: [live-adapter-compile-20261111.json](verification/live-adapter-compile-20261111.json); rerun with `LIVE_COMPILER=1 LIVE_OUT=<file> flutter test test/live_compiler_test.dart`. The raw-HTTP API-key path is still covered only by request/response fixtures. Timeout, sign-in, unreadable-output and missing-CLI failures are covered by fixture tests. A successful compile is not coaching accuracy.
+Windows/macOS builds and unsigned iOS compilation cannot close these checks. Apple signing and actual target hardware are required. Live adapter compilation ([issue #5](https://github.com/akaper275/STRATHVISION/issues/5)) was observed on 2026-11-11 through the Claude Code CLI path (`claude-code:claude-opus-5-5`, Claude Code 2.1.322, no API key). Both timber/underhand specs compiled on the first attempt and passed every pack example: `usable_footage` (5 examples) and `priority_scorer` (4). The `.paw` files then reloaded through `loadAdapters` with no compiler present and passed every example offline. Evidence: [live-adapter-compile-20261111.json](verification/live-adapter-compile-20261111.json); rerun with `LIVE_COMPILER=1 LIVE_OUT=<file> flutter test test/live_compiler_test.dart`. The raw-HTTP API-key path is still covered only by request/response fixtures. Timeout, sign-in, unreadable-output and missing-CLI failures are covered by fixture tests. A successful compile is not coaching accuracy.

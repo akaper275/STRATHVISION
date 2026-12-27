@@ -10,7 +10,6 @@ This work measures the current committed standing-block engine, brings anonymous
 - Train a compact local image detector on the training sources only. Use validation sources for threshold selection. Freeze code, model, settings and reference hashes before test inference. Report object detection precision/recall, localization error, false detections and contact timing separately. Preserve all failures.
 - A small CPU HOG/linear-SVM detector is the first reproducible axe prototype. It observes image texture/edges rather than synthesizing an axe from body joints. Its performance is an experiment; passing app unit tests does not qualify it for coaching or 3D implement metrics.
 - Keep per-frame pixels and video private. Publish annotations, model coefficients, provenance, aggregate/per-window results, reproduction commands and limitations. Original experiment artifacts remain unchanged.
-- App person detection/orientation is Claude's active scope. Codex owns this benchmark, the axe prototype, CARNE integration and feedback evaluation. Use explicit-path commits and preserve concurrent files.
 
 ## Genuine feedback
 
