@@ -83,7 +83,8 @@ class _WorkspaceRouteState extends State<WorkspaceRoute>
       _closed = false,
       _leaving = false,
       _canPop = false,
-      _blocked = false;
+      _blocked = false,
+      _choosingEvent = false;
   String? _notice, _saveError;
 
   List<PackInfo> get _events => {
@@ -224,6 +225,9 @@ class _WorkspaceRouteState extends State<WorkspaceRoute>
       run:
           widget.analysisRunner ??
           visionRunner(event.analysisPack, athletes: _athletes),
+      runCancellable: widget.analysisRunner == null
+          ? visionCancellableRunner(event.analysisPack, athletes: _athletes)
+          : null,
       athletes: widget.analysisRunner == null ? _athletes : null,
       listProfiles: () => compatibleProfiles(widget.db, event),
       preferredProfileKey: _saved.profileKey,
@@ -354,40 +358,56 @@ class _WorkspaceRouteState extends State<WorkspaceRoute>
   }
 
   Future<void> _chooseEvent() async {
-    final chosen = await showModalBottomSheet<PackInfo>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                'Review event',
-                style: Theme.of(context).textTheme.titleLarge,
+    if (_choosingEvent || _closed) return;
+    _choosingEvent = true;
+    final PackInfo? chosen;
+    try {
+      chosen = await showModalBottomSheet<PackInfo>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Review event',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
-            ),
-            for (final event in _events)
-              ListTile(
-                key: Key('review-event-${event.key}'),
-                title: Text(event.label),
-                selected: event.key == _event?.key,
-                onTap: () => Navigator.pop(context, event),
+              for (final event in _events)
+                ListTile(
+                  key: Key('review-event-${event.key}'),
+                  title: Row(
+                    children: [
+                      Flexible(child: Text(event.label)),
+                      if (event.isProvisional) ...[
+                        const SizedBox(width: 8),
+                        const _ProvisionalBadge(),
+                      ],
+                    ],
+                  ),
+                  selected: event.key == _event?.key,
+                  onTap: () => Navigator.pop(context, event),
+                ),
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Applies to new marks and measurements. Existing feedback is unchanged.',
+                ),
               ),
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Applies to new marks and measurements. Existing feedback is unchanged.',
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _choosingEvent = false;
+    }
     if (chosen == null || !mounted || _closed) return;
     await _saving;
+    if (!mounted || _closed) return;
     _event = chosen;
     _saved = ReviewPresentation(
       eventKey: chosen.key,
@@ -467,11 +487,13 @@ class _WorkspaceRouteState extends State<WorkspaceRoute>
     _debounce?.cancel();
     _controller?.removeListener(_changed);
     _analysis?.removeListener(_changed);
+    _analysis?.cancelAll();
     unawaited(_disposePlayers());
     super.dispose();
   }
 
   Future<void> _disposePlayers() async {
+    _analysis?.cancelAll();
     try {
       await _initializing;
       await _saving;
@@ -512,4 +534,28 @@ class _WorkspaceRouteState extends State<WorkspaceRoute>
             notice: _saveError ?? _notice,
           ),
   );
+}
+
+class _ProvisionalBadge extends StatelessWidget {
+  const _ProvisionalBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('provisional-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        'Provisional',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: scheme.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
 }

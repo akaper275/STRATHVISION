@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:analysis_engine/analysis_engine.dart' show ComparisonResult;
@@ -76,19 +80,39 @@ class Settings extends Table {
 
 @DriftDatabase(tables: [Profiles, ProjectRows, ComparisonRows, Settings])
 class AppDatabase extends _$AppDatabase implements ProjectStore {
-  AppDatabase([QueryExecutor? executor, StoredPaths? storedPaths])
-    : _storedPaths = storedPaths ?? StoredPaths(),
-      super(
-        executor ??
-            driftDatabase(
-              name: 'strathvision',
-              native: const DriftNativeOptions(
-                databaseDirectory: getApplicationSupportDirectory,
-              ),
-            ),
-      );
+  AppDatabase([
+    QueryExecutor? executor,
+    StoredPaths? storedPaths,
+    Future<Directory> Function()? supportDirectory,
+  ]) : _storedPaths = storedPaths ?? StoredPaths(),
+       _supportDirectory = supportDirectory,
+       super(
+         executor ??
+             driftDatabase(
+               name: 'strathvision',
+               native: const DriftNativeOptions(
+                 databaseDirectory: getApplicationSupportDirectory,
+               ),
+             ),
+       );
 
   final StoredPaths _storedPaths;
+  final Future<Directory> Function()? _supportDirectory;
+
+  Future<Directory?> _resolveSupportDirectory() async {
+    try {
+      return await (_supportDirectory ?? getApplicationSupportDirectory)();
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  String _normalizedPath(String path) {
+    final normalized = p.posix.normalize(path);
+    return normalized.startsWith('/private/var/')
+        ? normalized.substring('/private'.length)
+        : normalized;
+  }
 
   Future<Project> _mapPaths(
     Project project,
@@ -148,6 +172,42 @@ class AppDatabase extends _$AppDatabase implements ProjectStore {
     )..where((t) => t.projectId.equals(projectId))).getSingleOrNull();
     return row == null ? null : _readProject(row);
   }
+
+  Future<void> renameProject(String projectId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    await transaction(() async {
+      final row = await (select(
+        projectRows,
+      )..where((t) => t.projectId.equals(projectId))).getSingleOrNull();
+      if (row == null) return;
+      try {
+        final project = await _readProject(row);
+        await saveProject(project.copyWith(name: trimmed));
+      } on FormatException {
+        await (update(
+          projectRows,
+        )..where((t) => t.projectId.equals(projectId))).write(
+          ProjectRowsCompanion(
+            name: Value(trimmed),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> deleteProject(String projectId) => transaction(() async {
+    await (delete(
+      projectRows,
+    )..where((t) => t.projectId.equals(projectId))).go();
+    await (delete(
+      comparisonRows,
+    )..where((t) => t.projectId.equals(projectId))).go();
+    await (delete(
+      settings,
+    )..where((t) => t.key.equals('review.presentation.v1:$projectId'))).go();
+  });
 
   /// Resolved local paths; raw table JSON is the private storage representation.
   Future<List<Project>> allProjects() async => [
@@ -286,6 +346,133 @@ class AppDatabase extends _$AppDatabase implements ProjectStore {
       await into(profiles).insertOnConflictUpdate(row);
     } else {
       await into(profiles).insert(row);
+    }
+  }
+
+  Future<void> renameProfile(
+    String profileId,
+    int version,
+    String coachName,
+  ) async {
+    final trimmed = coachName.trim();
+    if (trimmed.isEmpty) return;
+    final decodedPath = await transaction(() async {
+      final row =
+          await (select(profiles)..where(
+                (t) =>
+                    t.profileId.equals(profileId) & t.version.equals(version),
+              ))
+              .getSingleOrNull();
+      if (row == null) return null;
+      await (update(profiles)..where(
+            (t) => t.profileId.equals(profileId) & t.version.equals(version),
+          ))
+          .write(ProfilesCompanion(coachName: Value(trimmed)));
+      return _storedPaths.decode(row.sourcePath);
+    });
+    if (decodedPath == null ||
+        p.extension(decodedPath).toLowerCase() != '.zip') {
+      return;
+    }
+    final support = await _resolveSupportDirectory();
+    if (support == null) return;
+    final profilesDir = _normalizedPath(p.join(support.path, 'profiles'));
+    if (!p.posix.isWithin(profilesDir, _normalizedPath(decodedPath))) return;
+    final file = File(decodedPath);
+    if (!await file.exists()) return;
+
+    final archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+    final hasManifest = archive.files.any(
+      (f) => f.isFile && p.basename(f.name) == profileManifestName,
+    );
+    if (!hasManifest) return;
+
+    final updated = Archive();
+    for (final entry in archive.files) {
+      if (!entry.isFile) {
+        updated.add(ArchiveFile.directory(entry.name));
+        continue;
+      }
+      final raw = entry.content as List<int>;
+      if (p.basename(entry.name) == profileManifestName) {
+        final json = Map<String, Object?>.from(
+          jsonDecode(utf8.decode(raw)) as Map,
+        );
+        json['coach_name'] = trimmed;
+        final encoded = utf8.encode(
+          const JsonEncoder.withIndent('  ').convert(json),
+        );
+        updated.add(ArchiveFile.bytes(entry.name, encoded));
+      } else {
+        updated.add(ArchiveFile.bytes(entry.name, raw));
+      }
+    }
+
+    final tmp = File(
+      '$decodedPath.tmp-${DateTime.now().microsecondsSinceEpoch}',
+    );
+    try {
+      await tmp.writeAsBytes(ZipEncoder().encode(updated), flush: true);
+      await tmp.rename(decodedPath);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } on FileSystemException {
+        // Ignore cleanup failure when preserving original write error.
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> deleteProfile(String profileId, int version) async {
+    String? candidateToDelete;
+    await transaction(() async {
+      final row =
+          await (select(profiles)..where(
+                (t) =>
+                    t.profileId.equals(profileId) & t.version.equals(version),
+              ))
+              .getSingleOrNull();
+      if (row == null) return;
+      final decodedPath = await _storedPaths.decode(row.sourcePath);
+      await (delete(profiles)..where(
+            (t) => t.profileId.equals(profileId) & t.version.equals(version),
+          ))
+          .go();
+      await (delete(comparisonRows)..where(
+            (t) =>
+                t.profileId.equals(profileId) &
+                t.profileVersion.equals(version),
+          ))
+          .go();
+      final remaining = await select(profiles).get();
+      var stillReferenced = false;
+      final targetNorm = _normalizedPath(decodedPath);
+      for (final other in remaining) {
+        final otherPath = await _storedPaths.decode(other.sourcePath);
+        if (_normalizedPath(otherPath) == targetNorm) {
+          stillReferenced = true;
+          break;
+        }
+      }
+      if (!stillReferenced) {
+        candidateToDelete = decodedPath;
+      }
+    });
+    if (candidateToDelete == null) return;
+    final support = await _resolveSupportDirectory();
+    if (support == null) return;
+    final profilesDir = _normalizedPath(p.join(support.path, 'profiles'));
+    if (!p.posix.isWithin(profilesDir, _normalizedPath(candidateToDelete!))) {
+      return;
+    }
+    try {
+      final file = File(candidateToDelete!);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } on FileSystemException {
+      // Best-effort cleanup of owned profile file.
     }
   }
 

@@ -5,6 +5,8 @@ import 'package:analysis_engine/analysis_engine.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../vision/athlete.dart';
+import '../vision/pose_service.dart';
 import '../vision/training_track.dart';
 
 import 'package:path/path.dart' as p;
@@ -15,6 +17,7 @@ import '../packs/placeholder_pack.dart';
 import '../profiles/builder_controller.dart';
 import '../profiles/clip_probe.dart';
 import '../profiles/profile_export.dart';
+import 'athlete_picker.dart';
 
 typedef ClipsPicker = Future<List<String>> Function();
 
@@ -41,24 +44,30 @@ Future<String?> savePackageCopy(String fileName, List<int> bytes) async {
 
 /// The production builder: probes and analyzes off the UI isolate, stores
 /// packages under app support, and lists them in the Library.
-ProfileBuilderController defaultProfileBuilder(AppDatabase db, PackInfo pack) =>
-    ProfileBuilderController(
-      pack: pack.analysisPack,
-      probe: probeClip,
-      evaluate: visionEvaluator(
-        pack.analysisPack,
-        load: reviewedTrainingTrack(db),
+ProfileBuilderController defaultProfileBuilder(AppDatabase db, PackInfo pack) {
+  final targets = <String, AthleteTarget>{};
+  return ProfileBuilderController(
+    pack: pack.analysisPack,
+    probe: probeClip,
+    evaluate: visionEvaluator(
+      pack.analysisPack,
+      load: reviewedTrainingTrack(
+        db,
+        overrideTarget: (clip) => targets[clip.path],
       ),
-      store: (profile) async {
-        final support = await getApplicationSupportDirectory();
-        return storeProfilePackage(
-          profile,
-          Directory(p.join(support.path, 'profiles')),
-        );
-      },
-      save: savePackageCopy,
-      install: (meta, path) => db.saveProfile(meta, path),
-    );
+    ),
+    athleteTargets: targets,
+    store: (profile) async {
+      final support = await getApplicationSupportDirectory();
+      return storeProfilePackage(
+        profile,
+        Directory(p.join(support.path, 'profiles')),
+      );
+    },
+    save: savePackageCopy,
+    install: (meta, path) => db.saveProfile(meta, path),
+  );
+}
 
 /// Build a coach profile from reference clips (Phase 4).
 class ProfileBuilderScreen extends StatefulWidget {
@@ -66,10 +75,12 @@ class ProfileBuilderScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.pickClips = pickReferenceClips,
+    this.loadPeople,
   });
 
   final ProfileBuilderController controller;
   final ClipsPicker pickClips;
+  final PeopleLoader? loadPeople;
 
   @override
   State<ProfileBuilderScreen> createState() => _ProfileBuilderScreenState();
@@ -88,6 +99,40 @@ class _ProfileBuilderScreenState extends State<ProfileBuilderScreen> {
   Future<void> _add() async {
     final paths = await widget.pickClips();
     if (paths.isNotEmpty) await c.addClips(paths);
+  }
+
+  Future<void> _pickAthlete(BuilderClip clip) async {
+    final found = clip.pendingAthleteTrack ??
+        AthleteTrack(
+          track: const PoseTrack(fps: 30, frames: []),
+          target: clip.athleteTarget,
+          ambiguous: false,
+          orientationSure: true,
+          candidatesFrame: clip.athleteTarget?.frame ?? 0,
+          candidates: const [],
+        );
+    final source = clip.pendingClipSource ??
+        clip.source ??
+        ClipSource(
+          clipId: clip.clipId,
+          path: clip.path,
+          durationMs: 0,
+          fps: 30,
+        );
+    final choice = await showAthletePicker(
+      context,
+      clip: source,
+      found: found,
+      asking: clip.pendingAthleteTrack?.ambiguous ?? false,
+      load: widget.loadPeople,
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case FollowPerson(:final target):
+        await c.chooseAthlete(clip, target);
+      case FollowAutomatic():
+        await c.chooseAthlete(clip, null);
+    }
   }
 
   @override
@@ -131,6 +176,7 @@ class _ProfileBuilderScreenState extends State<ProfileBuilderScreen> {
                                   clip: clip,
                                   onRemove: () => c.removeClip(clip),
                                   onRetry: () => c.retryClip(clip),
+                                  onPickAthlete: () => _pickAthlete(clip),
                                 ),
                               Padding(
                                 padding: const EdgeInsets.all(8),
@@ -266,10 +312,12 @@ class _ClipTile extends StatelessWidget {
     required this.clip,
     required this.onRemove,
     required this.onRetry,
+    required this.onPickAthlete,
   });
   final BuilderClip clip;
   final VoidCallback onRemove;
   final VoidCallback onRetry;
+  final VoidCallback onPickAthlete;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +345,16 @@ class _ClipTile extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (clip.status == ClipStatus.done &&
+              (clip.needsAthleteChoice || clip.athleteTarget != null))
+            TextButton.icon(
+              key: Key('pick-athlete-${clip.displayName}'),
+              onPressed: onPickAthlete,
+              icon: const Icon(Icons.person_search_outlined),
+              label: Text(
+                clip.needsAthleteChoice ? 'Pick athlete' : 'Change athlete',
+              ),
+            ),
           if (!clip.usable && clip.status == ClipStatus.done)
             IconButton(
               tooltip: 'Retry clip',
@@ -344,7 +402,9 @@ class _Outcome extends StatelessWidget {
                 '${profile.sourceClipCount} clips · held-out match '
                 '${(consistency.meanScore * 100).round()}%. '
                 'Added to your Library.',
-                style: TextStyle(color: scheme.onPrimaryContainer),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onPrimaryContainer,
+                ),
               ),
               const SizedBox(height: 12),
               Row(
@@ -352,6 +412,13 @@ class _Outcome extends StatelessWidget {
                   OutlinedButton.icon(
                     key: const Key('save-package'),
                     onPressed: c.exportCopy,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.onPrimaryContainer,
+                      iconColor: scheme.onPrimaryContainer,
+                      side: BorderSide(
+                        color: scheme.onPrimaryContainer.withValues(alpha: 0.5),
+                      ),
+                    ),
                     icon: const Icon(Icons.save_alt),
                     label: const Text('Save a copy'),
                   ),
@@ -361,7 +428,9 @@ class _Outcome extends StatelessWidget {
                       child: Text(
                         'Saved',
                         key: const Key('saved'),
-                        style: TextStyle(color: scheme.onPrimaryContainer),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                        ),
                       ),
                     ),
                 ],

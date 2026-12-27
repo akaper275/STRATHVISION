@@ -117,31 +117,52 @@ class _CarneScreenState extends State<CarneScreen> {
                               Icon(
                                 Icons.local_fire_department_outlined,
                                 size: 48,
-                                color: scheme.primary,
+                                color: _hover
+                                    ? scheme.onPrimaryContainer
+                                    : scheme.primary,
                               ),
                               const SizedBox(height: 8),
                               Text(
                                 'Feed CARNE ASADA',
-                                style: theme.textTheme.titleLarge,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  color: _hover
+                                      ? scheme.onPrimaryContainer
+                                      : null,
+                                ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 'Clips, packages, voice notes, text notes',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
+                                  color: _hover
+                                      ? scheme.onPrimaryContainer
+                                      : scheme.onSurfaceVariant,
                                 ),
                               ),
                               const SizedBox(height: 12),
                               if (c.busy)
-                                const SizedBox.square(
+                                SizedBox.square(
                                   dimension: 24,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
+                                    color: _hover
+                                        ? scheme.onPrimaryContainer
+                                        : null,
                                   ),
                                 )
                               else
                                 OutlinedButton(
                                   key: const Key('choose-files'),
+                                  style: _hover
+                                      ? OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              scheme.onPrimaryContainer,
+                                          side: BorderSide(
+                                            color: scheme.onPrimaryContainer
+                                                .withValues(alpha: 0.5),
+                                          ),
+                                        )
+                                      : null,
                                   onPressed: () async {
                                     final paths = await widget.pickFiles();
                                     if (paths.isNotEmpty) await c.drop(paths);
@@ -188,14 +209,27 @@ class _CarneScreenState extends State<CarneScreen> {
                     key: const Key('chaos'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Chaos'),
-                    subtitle: const Text(
-                      'Loosens the coach hull for this session only.',
+                    subtitle: Text(
+                      c.canChangeSettings
+                          ? 'Loosens the coach hull for this session only.'
+                          : 'Loosens the coach hull for this session only · Undo edits to change',
                     ),
                     value: s.chaos,
                     onChanged: !c.busy && c.canChangeSettings
                         ? c.setChaos
                         : null,
                   ),
+                  if (!c.canChangeSettings)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Undo edits to change',
+                        key: const Key('locked-settings-hint'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                 ],
               );
               final right = Column(
@@ -234,43 +268,49 @@ class _CarneScreenState extends State<CarneScreen> {
                                     child: const Text('Use anyway'),
                                   ),
                                 if (line.athleteClip != null)
-                                  TextButton(
-                                    key: Key(
-                                      'choose-competitor-${line.athleteClip}',
-                                    ),
-                                    onPressed: c.busy || !c.canChangeSettings
-                                        ? null
-                                        : () async {
-                                            final id = line.athleteClip!;
-                                            final clip = c.athletes.clips[id];
-                                            final found = c.athletes.found[id];
-                                            if (clip == null || found == null) {
-                                              return;
-                                            }
-                                            final choice =
-                                                await showAthletePicker(
-                                                  context,
-                                                  clip: clip,
-                                                  found: found,
-                                                  load: widget.loadPeople,
-                                                  asking: c.needsAthleteChoice(
-                                                    id,
-                                                  ),
+                                  Tooltip(
+                                    message: !c.canChangeSettings
+                                        ? 'Undo edits to change'
+                                        : '',
+                                    child: TextButton(
+                                      key: Key(
+                                        'choose-competitor-${line.athleteClip}',
+                                      ),
+                                      onPressed: c.busy || !c.canChangeSettings
+                                          ? null
+                                          : () async {
+                                              final id = line.athleteClip!;
+                                              final clip = c.athletes.clips[id];
+                                              final found =
+                                                  c.athletes.found[id];
+                                              if (clip == null ||
+                                                  found == null) {
+                                                return;
+                                              }
+                                              final choice =
+                                                  await showAthletePicker(
+                                                    context,
+                                                    clip: clip,
+                                                    found: found,
+                                                    load: widget.loadPeople,
+                                                    asking: c
+                                                        .needsAthleteChoice(id),
+                                                  );
+                                              if (choice is FollowPerson) {
+                                                await c.chooseAthlete(
+                                                  id,
+                                                  choice.target,
                                                 );
-                                            if (choice is FollowPerson) {
-                                              await c.chooseAthlete(
-                                                id,
-                                                choice.target,
-                                              );
-                                            } else if (choice
-                                                is FollowAutomatic) {
-                                              await c.chooseAthlete(id, null);
-                                            }
-                                          },
-                                    child: Text(
-                                      c.needsAthleteChoice(line.athleteClip!)
-                                          ? 'Choose competitor'
-                                          : 'Change competitor',
+                                              } else if (choice
+                                                  is FollowAutomatic) {
+                                                await c.chooseAthlete(id, null);
+                                              }
+                                            },
+                                      child: Text(
+                                        c.needsAthleteChoice(line.athleteClip!)
+                                            ? 'Choose competitor'
+                                            : 'Change competitor',
+                                      ),
                                     ),
                                   ),
                               ],

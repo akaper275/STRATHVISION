@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:analysis_engine/analysis_engine.dart';
 import 'package:archive/archive.dart';
@@ -8,12 +9,17 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strathvision/data/database.dart';
+import 'package:strathvision/design/sv_theme.dart';
 import 'package:strathvision/packs/placeholder_pack.dart';
 import 'package:strathvision/profiles/builder_controller.dart';
 import 'package:strathvision/profiles/clip_probe.dart';
 import 'package:strathvision/profiles/profile_export.dart';
 import 'package:strathvision/profiles/profile_package.dart';
 import 'package:strathvision/screens/library_screen.dart';
+import 'package:strathvision/screens/profile_builder_screen.dart';
+import 'package:strathvision/vision/athlete.dart';
+import 'package:strathvision/vision/person_detector.dart';
+import 'package:strathvision/vision/pose_service.dart';
 
 /// Phase 4 through the UI: import reference clips, see each judged, build,
 /// get a ready profile in the Library (or a structured rejection), and the
@@ -230,4 +236,204 @@ void main() {
     );
     expect(q.usable, isTrue);
   });
+
+  testWidgets('inline athlete picker resolves ambiguous clip without losing staged clips', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final targets = <String, AthleteTarget>{};
+    final syntheticTrack = await const StubPoseEstimator(styleSeed: 42).estimate(
+      const ClipSource(clipId: 'c', path: '/ref/ambig.mp4', durationMs: 6000, fps: 30),
+    );
+
+    final controller = ProfileBuilderController(
+      pack: pack,
+      fingerprint: (path) async => path,
+      probe: (_) async => const ClipInfo(durationMs: 6000, fps: 30),
+      athleteTargets: targets,
+      evaluate: visionEvaluator(
+        pack,
+        load: (clip) async {
+          if (clip.path.contains('ambig') && targets[clip.path] == null) {
+            return AthleteTrack(
+              track: syntheticTrack,
+              target: null,
+              ambiguous: true,
+              orientationSure: true,
+              candidatesFrame: 15,
+              candidates: const [
+                PersonBox(0.1, 0.1, 0.4, 0.9, 0.9),
+                PersonBox(0.6, 0.1, 0.9, 0.9, 0.85),
+              ],
+            );
+          }
+          return AthleteTrack(
+            track: syntheticTrack,
+            target: targets[clip.path] ??
+                const AthleteTarget(quarterTurns: 0, frame: 0, x: 0.5, y: 0.5),
+            ambiguous: false,
+            orientationSure: true,
+            candidatesFrame: 0,
+            candidates: const [],
+          );
+        },
+      ),
+      store: (profile) => storeProfilePackage(profile, store),
+      save: (name, bytes) async => '/saved/$name',
+      install: (meta, path) => db.saveProfile(meta, path),
+      clock: () => DateTime.utc(2026, 11, 4, 12),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SvTheme.light(),
+        home: ProfileBuilderScreen(
+          controller: controller,
+          pickClips: () async => ['/ref/clean.mp4', '/ref/ambig.mp4'],
+          loadPeople: (_, frame, turns) async => PeopleFrame(
+            rgba: Uint8List(20 * 20 * 4)..fillRange(0, 20 * 20 * 4, 255),
+            width: 20,
+            height: 20,
+            people: const [
+              PersonBox(0.1, 0.1, 0.4, 0.9, 0.9),
+              PersonBox(0.6, 0.1, 0.9, 0.9, 0.85),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('add-clips')).first);
+    await tester.pump();
+
+    // Wait for Isolate.run evaluation of both clips to complete.
+    for (var i = 0; i < 200 && controller.checking; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(controller.checking, isFalse);
+    await tester.pumpAndSettle();
+
+    expect(controller.clips, hasLength(2));
+    expect(controller.usableCount, 1);
+    expect(find.byKey(const Key('pick-athlete-ambig')), findsOneWidget);
+    expect(find.text('Pick athlete'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pick-athlete-ambig')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('athlete-picker')), findsOneWidget);
+
+    // Tap the first person box inside the picker image.
+    final rect = tester.getRect(find.byKey(const Key('athlete-picker-image')));
+    await tester.tapAt(Offset(rect.left + rect.width * 0.25, rect.top + rect.height * 0.5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('athlete-confirm')));
+    await tester.pump();
+
+    for (var i = 0; i < 200 && controller.checking; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(controller.checking, isFalse);
+    await tester.pumpAndSettle();
+
+    // Both staged clips remain and both are now clean.
+    expect(controller.clips, hasLength(2));
+    expect(controller.usableCount, 2);
+    expect(find.text('Change athlete'), findsOneWidget);
+
+    // Re-opening and choosing automatic clears the inline override.
+    await tester.tap(find.byKey(const Key('pick-athlete-ambig')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('athlete-automatic')));
+    await tester.pump();
+    for (var i = 0; i < 200 && controller.checking; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(controller.checking, isFalse);
+    await tester.pumpAndSettle();
+    expect(controller.usableCount, 1);
+    expect(find.text('Pick athlete'), findsOneWidget);
+
+    await unmount(tester);
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'BuildReady save-package and texts meet >=4.5:1 contrast (${dark ? "dark" : "light"})',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 1600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        double contrast(Color a, Color b) {
+          final la = a.computeLuminance(), lb = b.computeLuminance();
+          return ((la > lb ? la : lb) + 0.05) / ((la < lb ? la : lb) + 0.05);
+        }
+
+        final theme = dark ? SvTheme.dark() : SvTheme.light();
+        final c = ProfileBuilderController(
+          pack: pack,
+          fingerprint: (path) async => path,
+          probe: (_) async => const ClipInfo(durationMs: 6000, fps: 30),
+          evaluate: (clip, name) =>
+              ProfileBuilder(engine: engine).evaluate(clip, displayName: name),
+          store: (profile) => storeProfilePackage(profile, store),
+          save: (name, bytes) async => '/saved/$name',
+          install: (meta, path) => db.saveProfile(meta, path),
+          clock: () => DateTime.utc(2026, 11, 4, 12),
+        );
+        addTearDown(c.dispose);
+        c.setCoachName('Contrast Coach');
+        await tester.runAsync(() async {
+          await c.addClips([for (var i = 0; i < 15; i++) '/ref/c_$i.mp4']);
+          await c.build();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: ProfileBuilderScreen(controller: c),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final card = tester.widget<Card>(find.byKey(const Key('build-ready')));
+        final bg = card.color!;
+
+        final button = tester.widget<OutlinedButton>(
+          find.byKey(const Key('save-package')),
+        );
+        final fg = button.style!.foregroundColor!.resolve(const {});
+        final iconColor = button.style!.iconColor!.resolve(const {});
+        expect(fg, isNotNull);
+        expect(iconColor, isNotNull);
+        expect(contrast(fg!, bg), greaterThanOrEqualTo(4.5));
+        expect(contrast(iconColor!, bg), greaterThanOrEqualTo(4.5));
+
+        final texts = tester.widgetList<Text>(
+          find.descendant(
+            of: find.byKey(const Key('build-ready')),
+            matching: find.byType(Text),
+          ),
+        );
+        for (final t in texts) {
+          final color = t.style?.color ?? fg;
+          expect(contrast(color, bg), greaterThanOrEqualTo(4.5));
+        }
+
+        await unmount(tester);
+      },
+    );
+  }
 }

@@ -8,6 +8,13 @@ import 'scoring.dart';
 /// Below this confidence a phase, metric, or pose summary is flagged.
 const lowConfidence = 0.6;
 
+/// Confidence qualification helpers for UI disclosure of [ComparisonResult].
+extension ComparisonConfidence on ComparisonResult {
+  bool get isLowConfidenceScore =>
+      lowConfidencePhases.isNotEmpty ||
+      rankedDeltas.any((d) => d.confidence < lowConfidence);
+}
+
 /// Distance in spreads under which a delta is `neutral`.
 const neutralSpreads = 0.5;
 

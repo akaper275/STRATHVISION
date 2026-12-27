@@ -1,6 +1,5 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 
 import 'dart:io';
 
@@ -20,7 +19,6 @@ import '../profiles/source_identity.dart';
 import '../vision/training_track.dart';
 import '../profiles/profile_package.dart';
 import '../profiles/profile_store.dart';
-import '../workspace/project.dart';
 import '../profiles/clip_probe.dart';
 import '../workbench/workbench_controller.dart';
 import '../workbench/carne_athletes.dart';
@@ -32,7 +30,7 @@ import '../workbench/carne_controller.dart';
 import 'drift_screen.dart';
 import 'carne_screen.dart';
 import 'workbench_screen.dart';
-import 'workspace_route.dart';
+import 'workspace_route.dart' show StagePlayerFactory, defaultStagePlayer;
 import 'workspace_screen.dart';
 
 /// Picks a profile package path. Injectable so tests can bypass the platform
@@ -292,40 +290,51 @@ class LibraryScreen extends StatelessWidget {
     }
   }
 
-  void _openProject(BuildContext context, Project project, PackInfo pack) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => WorkspaceRoute(
-          db: db,
-          project: project,
-          pack: pack,
-          availablePacks: packs,
-          pickClip: pickClip,
-          playerFactory: playerFactory,
-          analysisRunner: analysisRunner,
+  Future<void> _renameProfile(BuildContext context, ProfileRow row) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameProfileDialog(initialValue: row.coachName),
+    );
+    if (nextName == null || nextName.trim().isEmpty) return;
+    try {
+      await db.renameProfile(row.profileId, row.version, nextName);
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not rename that profile.')),
+      );
+    }
+  }
+
+  Future<void> _deleteProfile(BuildContext context, ProfileRow row) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete "${row.coachName} · v${row.version}"?'),
+        content: const Text(
+          'This removes the coaching profile and its saved comparison history from this device.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('delete-profile-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
       ),
     );
-  }
-
-  Future<void> _newReview(BuildContext context, PackInfo pack) async {
-    final now = DateTime.now();
-    final project = Project(
-      projectId: const Uuid().v4(),
-      name: 'Review ${_shortDate(now)}',
-    );
-    await db.saveProject(project);
-    if (context.mounted) _openProject(context, project, pack);
-  }
-
-  Future<void> _reopen(
-    BuildContext context,
-    String projectId,
-    PackInfo pack,
-  ) async {
-    final project = await db.loadProject(projectId);
-    if (project != null && context.mounted) {
-      _openProject(context, project, pack);
+    if (confirmed != true) return;
+    try {
+      await db.deleteProfile(row.profileId, row.version);
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not delete that profile.')),
+      );
     }
   }
 
@@ -354,7 +363,16 @@ class LibraryScreen extends StatelessWidget {
           PopupMenuItem(
             key: Key('event-${p.key}'),
             value: p.key,
-            child: Text(p.label),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: Text(p.label)),
+                if (p.isProvisional) ...[
+                  const SizedBox(width: 8),
+                  const _ProvisionalBadge(),
+                ],
+              ],
+            ),
           ),
       ],
       child: Padding(
@@ -372,12 +390,14 @@ class LibraryScreen extends StatelessWidget {
 
   Widget _build(BuildContext context, PackInfo pack) {
     final theme = Theme.of(context);
+    final isDesktop =
+        Platform.isLinux || Platform.isMacOS || Platform.isWindows;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profiles & tools'),
         actions: [
           _eventPicker(context, pack),
-          if (Platform.isLinux || Platform.isMacOS || Platform.isWindows)
+          if (isDesktop)
             IconButton(
               key: const Key('build-profile'),
               tooltip: 'Build a profile',
@@ -405,82 +425,40 @@ class LibraryScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: StreamBuilder<List<ProjectRow>>(
-        stream: db.watchProjects(),
-        builder: (context, projectSnap) => StreamBuilder<List<ProfileRow>>(
-          stream: db.watchProfiles(),
-          builder: (context, profileSnap) {
-            final projects = projectSnap.data ?? const <ProjectRow>[];
-            final profiles = profileSnap.data ?? const <ProfileRow>[];
-            if (projects.isEmpty && profiles.isEmpty) {
-              return _EmptyLibrary(onImport: () => _import(context));
-            }
-            return ListView(
-              padding: const EdgeInsets.only(bottom: 96),
-              children: [
-                if (projects.isNotEmpty) ...[
-                  _SectionHeader('Reviews', theme: theme),
-                  for (final p in projects)
-                    ListTile(
-                      key: Key('project-${p.projectId}'),
-                      leading: const Icon(Icons.video_library_outlined),
-                      title: Text(p.name),
-                      subtitle: Text('Edited ${_shortDate(p.updatedAt)}'),
-                      onTap: () => _reopen(context, p.projectId, pack),
-                    ),
-                ],
-                if (profiles.isNotEmpty) ...[
-                  _SectionHeader('Profiles', theme: theme),
-                  for (final row in profiles)
-                    _ProfileTile(
-                      profile: row,
-                      health: _health(row),
-                      onTrend: () => _trend(context, row),
-                      onExport: () => _export(context, row),
-                      onWorkbench:
-                          _workbenchFor(row) == null || _workbench == null
-                          ? null
-                          : () => _openWorkbench(
-                              context,
-                              row,
-                              _workbenchFor(row)!,
-                            ),
-                    ),
-                ],
-              ],
+      body: StreamBuilder<List<ProfileRow>>(
+        stream: db.watchProfiles(),
+        builder: (context, profileSnap) {
+          final profiles = profileSnap.data ?? const <ProfileRow>[];
+          if (profiles.isEmpty) {
+            return _EmptyLibrary(
+              onImport: () => _import(context),
+              onBuildProfile: isDesktop
+                  ? () => _buildProfile(context, pack)
+                  : null,
             );
-          },
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('open-workspace'),
-        icon: const Icon(Icons.add),
-        label: const Text('New review'),
-        onPressed: () => _newReview(context, pack),
+          }
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              _SectionHeader('Profiles', theme: theme),
+              for (final row in profiles)
+                _ProfileTile(
+                  profile: row,
+                  health: _health(row),
+                  onTrend: () => _trend(context, row),
+                  onExport: () => _export(context, row),
+                  onRename: () => _renameProfile(context, row),
+                  onDelete: () => _deleteProfile(context, row),
+                  onWorkbench: _workbenchFor(row) == null || _workbench == null
+                      ? null
+                      : () => _openWorkbench(context, row, _workbenchFor(row)!),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
-}
-
-String _shortDate(DateTime t) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final l = t.toLocal();
-  final hh = l.hour.toString().padLeft(2, '0');
-  final mm = l.minute.toString().padLeft(2, '0');
-  return '${months[l.month - 1]} ${l.day}, $hh:$mm';
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -502,9 +480,10 @@ class _SectionHeader extends StatelessWidget {
 }
 
 class _EmptyLibrary extends StatelessWidget {
-  const _EmptyLibrary({required this.onImport});
+  const _EmptyLibrary({required this.onImport, this.onBuildProfile});
 
   final VoidCallback onImport;
+  final VoidCallback? onBuildProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -516,23 +495,32 @@ class _EmptyLibrary extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.video_library_outlined,
+              Icons.person_outline,
               size: 56,
               color: theme.colorScheme.outline,
             ),
             const SizedBox(height: 16),
-            Text('Add a clip to start', style: theme.textTheme.titleLarge),
+            Text('No profiles yet', style: theme.textTheme.titleLarge),
             const SizedBox(height: 8),
             Text(
-              'Start a review to watch and compare clips side by side.\n'
-              'Profiles are optional.',
+              'Build a coaching profile from reference clips, or import a profile package.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 20),
+            if (onBuildProfile != null) ...[
+              FilledButton.icon(
+                key: const Key('empty-build-profile'),
+                onPressed: onBuildProfile,
+                icon: const Icon(Icons.person_add_alt),
+                label: const Text('Build a profile'),
+              ),
+              const SizedBox(height: 8),
+            ],
             TextButton.icon(
+              key: const Key('empty-import-profile'),
               onPressed: onImport,
               icon: const Icon(Icons.file_open_outlined),
               label: const Text('Import a profile'),
@@ -550,6 +538,8 @@ class _ProfileTile extends StatelessWidget {
     this.onWorkbench,
     this.onTrend,
     this.onExport,
+    this.onRename,
+    this.onDelete,
     this.health,
   });
 
@@ -557,6 +547,8 @@ class _ProfileTile extends StatelessWidget {
   final VoidCallback? onWorkbench;
   final VoidCallback? onTrend;
   final VoidCallback? onExport;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
   final Future<List<HealthItem>>? health;
 
   @override
@@ -648,10 +640,109 @@ class _ProfileTile extends StatelessWidget {
               icon: const Icon(Icons.tune),
               onPressed: onWorkbench,
             ),
+          if (onRename != null || onDelete != null)
+            PopupMenuButton<String>(
+              key: Key('profile-menu-${profile.profileId}-${profile.version}'),
+              tooltip: 'Profile options',
+              style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+              onSelected: (value) {
+                if (value == 'rename') onRename?.call();
+                if (value == 'delete') onDelete?.call();
+              },
+              itemBuilder: (_) => [
+                if (onRename != null)
+                  PopupMenuItem(
+                    key: Key(
+                      'rename-profile-${profile.profileId}-${profile.version}',
+                    ),
+                    value: 'rename',
+                    child: const Text('Rename'),
+                  ),
+                if (onDelete != null)
+                  PopupMenuItem(
+                    key: Key(
+                      'delete-profile-${profile.profileId}-${profile.version}',
+                    ),
+                    value: 'delete',
+                    child: const Text('Delete'),
+                  ),
+              ],
+            ),
         ],
       ),
     );
   }
+}
+
+class _ProvisionalBadge extends StatelessWidget {
+  const _ProvisionalBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('provisional-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        'Provisional',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: scheme.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _RenameProfileDialog extends StatefulWidget {
+  const _RenameProfileDialog({required this.initialValue});
+  final String initialValue;
+
+  @override
+  State<_RenameProfileDialog> createState() => _RenameProfileDialogState();
+}
+
+class _RenameProfileDialogState extends State<_RenameProfileDialog> {
+  late final _controller = TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Rename profile'),
+    content: TextField(
+      key: const Key('rename-profile-input'),
+      controller: _controller,
+      autofocus: true,
+      decoration: const InputDecoration(labelText: 'Coach name'),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) {
+        final trimmed = _controller.text.trim();
+        if (trimmed.isNotEmpty) Navigator.pop(context, trimmed);
+      },
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const Key('rename-profile-save'),
+        onPressed: _controller.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, _controller.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }
 
 typedef WorkbenchFactory = Future<WorkbenchController> Function(

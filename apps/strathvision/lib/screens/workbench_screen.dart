@@ -189,31 +189,48 @@ class _HarnessCard extends StatelessWidget {
             ],
             if (run != null) ...[
               const SizedBox(height: 12),
-              Container(
-                key: Key(
-                  run.decision.accepted ? 'patch-accepted' : 'patch-rejected',
-                ),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: run.decision.accepted
-                      ? scheme.primaryContainer
-                      : scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              Builder(
+                builder: (context) {
+                  final fg = run.decision.accepted
+                      ? scheme.onPrimaryContainer
+                      : scheme.onSurface;
+                  final subFg = run.decision.accepted
+                      ? scheme.onPrimaryContainer
+                      : scheme.onSurfaceVariant;
+                  return Container(
+                    key: Key(
                       run.decision.accepted
-                          ? 'Accepted: ${run.patch!.name} (${run.newEdits} new edits)'
-                          : 'Not accepted',
-                      style: theme.textTheme.titleSmall,
+                          ? 'patch-accepted'
+                          : 'patch-rejected',
                     ),
-                    const SizedBox(height: 4),
-                    for (final r in run.decision.reasons)
-                      Text('· $r', style: theme.textTheme.bodySmall),
-                  ],
-                ),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: run.decision.accepted
+                          ? scheme.primaryContainer
+                          : scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          run.decision.accepted
+                              ? 'Accepted: ${run.patch!.name} (${run.newEdits} new edits)'
+                              : 'Not accepted',
+                          style: theme.textTheme.titleSmall?.copyWith(color: fg),
+                        ),
+                        const SizedBox(height: 4),
+                        for (final r in run.decision.reasons)
+                          Text(
+                            '· $r',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: subFg,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ],

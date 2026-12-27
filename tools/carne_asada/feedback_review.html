@@ -2,15 +2,24 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CARNE ASADA · Stroke review</title>
 <style>
-:root{font:16px system-ui;color:#20272a;background:#f4f3ed}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}main{max-width:1040px;margin:24px auto;padding:0 20px}header{display:flex;justify-content:space-between;align-items:center;gap:20px}h1{font-size:28px;margin:4px 0}small,.muted{color:#59656a}section{background:white;border:1px solid #d4d9d5;border-radius:16px;padding:20px;margin:16px 0}video{width:100%;max-height:52vh;background:#171c1b;border-radius:10px}button,input,select,textarea{font:inherit}button{border:1px solid #b7c3bc;border-radius:9px;padding:10px 16px;background:white;cursor:pointer}button:disabled{opacity:.4;cursor:default}button.primary{background:#265b49;color:white}button[aria-pressed=true]{outline:3px solid #265b49}button.red{color:#a92e2e}button.green{color:#176546}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.fields{display:grid;grid-template-columns:1fr 1fr;gap:16px}label{display:block}input,select,textarea{width:100%;padding:10px;border:1px solid #b7c3bc;border-radius:8px;margin-top:6px}input[type=checkbox]{width:auto}textarea{min-height:70px}.status{min-height:24px;font-weight:600}a{color:#265b49}@media(max-width:650px){.fields{grid-template-columns:1fr}main{padding:0 12px}header{align-items:start}section{padding:14px}}
+:root{font:16px system-ui;color:#20272a;background:#f4f3ed}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}main{max-width:1040px;margin:24px auto;padding:0 20px}header{display:flex;justify-content:space-between;align-items:center;gap:20px}h1{font-size:28px;margin:4px 0}small,.muted{color:#59656a}section{background:white;border:1px solid #d4d9d5;border-radius:16px;padding:20px;margin:16px 0}video{width:100%;max-height:52vh;background:#171c1b;border-radius:10px}button,input,select,textarea{font:inherit}button{border:1px solid #b7c3bc;border-radius:9px;padding:10px 16px;background:white;color:#20272a;cursor:pointer}button:disabled{opacity:.4;cursor:default}button.primary{background:#265b49;color:white}button[aria-pressed=true]{outline:3px solid #265b49;background:#eef4f1}button.red{color:#a92e2e}button.green{color:#176546}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.fields{display:grid;grid-template-columns:1fr 1fr;gap:16px}label{display:block}input,select,textarea{width:100%;padding:10px;border:1px solid #b7c3bc;border-radius:8px;margin-top:6px}input[type=checkbox]{width:auto}textarea{min-height:70px}.status{min-height:24px;font-weight:600}a{color:#265b49}@media(max-width:650px){.fields{grid-template-columns:1fr}main{padding:0 12px}header{align-items:start}section{padding:14px}}
 </style>
 <main>
 <header><div><small>CARNE ASADA</small><h1>Review a stroke</h1></div><a href="/api/export" download="coach-feedback.json">Export judgments</a></header>
 <p class="muted">Watch the movement, choose one stroke, and record your judgment. You can leave an uncertain stroke unreviewed.</p>
-<section><div class="row"><button id="prev">← Previous</button><strong id="position"></strong><button id="next">Next →</button><span id="progress" class="muted"></span></div><p id="source"></p>
+<section><div class="row"><button type="button" id="prev">← Previous</button><strong id="position"></strong><button type="button" id="next">Next →</button><span id="progress" class="muted"></span></div><p id="source"></p>
 <video id="video" controls preload="metadata"></video>
-<p class="row"><button id="candidate" disabled>Next detected candidate</button><span id="candidate-status" class="muted"></span></p>
-<p class="row"><button id="start">Set stroke start</button><button id="end">Set stroke end</button><span id="span"></span><button id="replay">Replay stroke</button></p></section>
+<p class="row">
+  <span class="muted">Speed:</span>
+  <button type="button" id="rate-025" aria-pressed="false">0.25x</button>
+  <button type="button" id="rate-05" aria-pressed="false">0.5x</button>
+  <button type="button" id="rate-1" aria-pressed="true">1x</button>
+  <button type="button" id="step-back">−1 frame</button>
+  <button type="button" id="step-forward">+1 frame</button>
+</p>
+<p class="row"><button type="button" id="candidate" disabled>Next detected candidate</button><span id="candidate-status" class="muted"></span></p>
+<p class="row"><button type="button" id="start">Set stroke start</button><button type="button" id="end">Set stroke end</button><span id="span"></span><button type="button" id="replay">Replay stroke</button></p>
+<p class="muted"><small>Shortcuts: Space play/pause · ←/→ ±1 frame · i/o or [/] bounds · g/r verdict · p replay · 1/2/3 speed</small></p></section>
 <section><form id="form"><label id="event-field" hidden>Event<select id="event"></select><small>Confirm the event shown in the footage. Springboard analysis is pending.</small></label><div class="fields"><label>Your name<input id="author" autocomplete="name" required></label><label>Attribute<select id="attribute"><option>Slope</option><option>Spacing</option><option>Hinge</option><option>Path</option></select></label></div>
 <p>How does this stroke match the coaching reference?</p><div class="row"><button type="button" id="green" class="green" aria-pressed="false">Green · matches</button><button type="button" id="red" class="red" aria-pressed="false">Red · needs work</button></div>
 <p><label>Optional explanation<textarea id="notes"></textarea></label></p>
@@ -19,14 +28,294 @@
 <button class="primary" id="save">Save judgment</button> <button type="button" id="another">Another stroke in this clip</button> <span class="status" id="status" role="status" aria-live="polite"></span></form></section>
 </main>
 <script>
-'use strict';let packet,index=0,verdict=null,range=[0,0],candidateIndex=0;const $=id=>document.getElementById(id);
-function show(){const t=packet.tasks[index],v=t.feedback;$('position').textContent=`${index+1} of ${packet.tasks.length}`;$('source').textContent=t.display_name;$('prev').disabled=index===0;$('next').disabled=index===packet.tasks.length-1;$('progress').textContent=`${packet.tasks.filter(t=>t.feedback?.reviewed).length} reviewed`;$('video').src=`/media/${encodeURIComponent(t.task_id)}`;range=v?.stroke_span_s?[v.stroke_span_s[0]-t.source_start_s,v.stroke_span_s[1]-t.source_start_s]:[0,t.duration_s];$('author').value=v?.author_id||localStorage.getItem('reviewer')||'';$('attribute').value=v?.attribute||'Slope';$('notes').value=v?.notes||'';$('single').checked=v?.single_stroke_confirmed||false;$('reviewed').checked=v?.reviewed||false;pick(v?.label||null);span();$('status').textContent='';candidateIndex=0;$('candidate').disabled=!(t.candidate_spans_s?.length);$('candidate-status').textContent=t.candidate_spans_s?.length?`${t.candidate_spans_s.length} unreviewed detections · verify bounds`:'';$('event-field').hidden=!t.allowed_event_ids;const options=t.allowed_event_ids||[];$('event').replaceChildren(...options.map(id=>{const o=document.createElement('option');o.value=id;o.textContent=id.replaceAll('_',' ');return o;}));$('event').value=v?.event_id||t.event_hint||options[0]||'';$('single-copy').textContent=t.allowed_event_ids?'I selected one complete stroke and confirmed its event.':'I selected one complete stroke.';}
+'use strict';
+let packet,index=0,verdict=null,range=[0,0],candidateIndex=0,currentRate=1,replaying=false,rafId=null,savedSnapshot='',isDirty=false;
+const $=id=>document.getElementById(id);
+const RATES=[[0.25,'rate-025'],[0.5,'rate-05'],[1,'rate-1']];
+
+function snapshot(){
+  return JSON.stringify({
+    author:$('author').value,
+    attribute:$('attribute').value,
+    event:$('event').value,
+    notes:$('notes').value,
+    verdict,
+    single:$('single').checked,
+    reviewed:$('reviewed').checked,
+    start:Number(range[0].toFixed(4)),
+    end:Number(range[1].toFixed(4)),
+  });
+}
+
+function updateDirty(){
+  isDirty=snapshot()!==savedSnapshot;
+}
+
+function confirmDiscardIfDirty(){
+  if(!isDirty)return true;
+  return window.confirm('You have unsaved changes on this stroke. Discard them and continue?');
+}
+
+function applyRate(){
+  const v=$('video');
+  v.defaultPlaybackRate=currentRate;
+  v.playbackRate=currentRate;
+  for(const [rate,id] of RATES){
+    $(id).setAttribute('aria-pressed',String(rate===currentRate));
+  }
+}
+
+function setRate(rate){
+  currentRate=rate;
+  applyRate();
+}
+
+function stopReplay(clampToEnd=false){
+  replaying=false;
+  if(rafId!==null){
+    cancelAnimationFrame(rafId);
+    rafId=null;
+  }
+  if(clampToEnd){
+    const v=$('video');
+    v.pause();
+    v.currentTime=range[1];
+  }
+}
+
+function tickReplay(){
+  if(!replaying){rafId=null;return;}
+  const v=$('video');
+  if(v.currentTime>=range[1]){
+    stopReplay(true);
+    return;
+  }
+  if(v.paused||v.ended){
+    stopReplay(false);
+    return;
+  }
+  rafId=requestAnimationFrame(tickReplay);
+}
+
+function startReplay(){
+  stopReplay(false);
+  const v=$('video');
+  v.currentTime=range[0];
+  replaying=true;
+  const p=v.play();
+  if(p&&typeof p.catch==='function')p.catch(()=>{});
+  rafId=requestAnimationFrame(tickReplay);
+}
+
+function stepFrame(delta){
+  stopReplay(false);
+  const v=$('video');
+  v.pause();
+  const t=packet?.tasks?.[index];
+  const fps=(t&&Number.isFinite(t.fps)&&t.fps>0)?t.fps:30;
+  const maxDuration=(Number.isFinite(v.duration)&&v.duration>0)?v.duration:(t?.duration_s||Infinity);
+  const next=Math.max(0,Math.min(maxDuration,v.currentTime+delta/fps));
+  v.currentTime=next;
+}
+
+function setStart(){
+  range[0]=$('video').currentTime;
+  span();
+  updateDirty();
+}
+
+function setEnd(){
+  range[1]=$('video').currentTime;
+  span();
+  updateDirty();
+}
+
+function show(){
+  stopReplay(false);
+  const t=packet.tasks[index],v=t.feedback;
+  $('position').textContent=`${index+1} of ${packet.tasks.length}`;
+  $('source').textContent=t.display_name;
+  $('prev').disabled=index===0;
+  $('next').disabled=index===packet.tasks.length-1;
+  $('progress').textContent=`${packet.tasks.filter(t=>t.feedback?.reviewed).length} reviewed`;
+  $('video').src=`/media/${encodeURIComponent(t.task_id)}`;
+  applyRate();
+  range=v?.stroke_span_s?[v.stroke_span_s[0]-t.source_start_s,v.stroke_span_s[1]-t.source_start_s]:[0,t.duration_s];
+  $('author').value=v?.author_id||localStorage.getItem('reviewer')||'';
+  $('attribute').value=v?.attribute||'Slope';
+  $('notes').value=v?.notes||'';
+  $('single').checked=v?.single_stroke_confirmed||false;
+  $('reviewed').checked=v?.reviewed||false;
+  pick(v?.label||null,false);
+  span();
+  $('status').textContent='';
+  candidateIndex=0;
+  $('candidate').disabled=!(t.candidate_spans_s?.length);
+  $('candidate-status').textContent=t.candidate_spans_s?.length?`${t.candidate_spans_s.length} unreviewed detections · verify bounds`:'';
+  $('event-field').hidden=!t.allowed_event_ids;
+  const options=t.allowed_event_ids||[];
+  $('event').replaceChildren(...options.map(id=>{const o=document.createElement('option');o.value=id;o.textContent=id.replaceAll('_',' ');return o;}));
+  $('event').value=v?.event_id||t.event_hint||options[0]||'';
+  $('single-copy').textContent=t.allowed_event_ids?'I selected one complete stroke and confirmed its event.':'I selected one complete stroke.';
+  savedSnapshot=snapshot();
+  isDirty=false;
+}
+
 function span(){$('span').textContent=`${range[0].toFixed(2)}–${range[1].toFixed(2)} seconds`;}
-function pick(v){verdict=v;for(const k of ['red','green'])$(k).setAttribute('aria-pressed',String(k===v));}
-$('green').onclick=()=>pick('green');$('red').onclick=()=>pick('red');$('prev').onclick=()=>{index--;show();};$('next').onclick=()=>{index++;show();};$('start').onclick=()=>{range[0]=$('video').currentTime;span();};$('end').onclick=()=>{range[1]=$('video').currentTime;span();};$('replay').onclick=()=>{$('video').currentTime=range[0];$('video').play();};$('video').ontimeupdate=()=>{if($('video').currentTime>=range[1])$('video').pause();};
-$('form').onsubmit=async e=>{e.preventDefault();$('status').textContent='';if(!verdict||!$('single').checked||!$('reviewed').checked||range[1]<=range[0]){$('status').textContent='Choose a judgment and confirm one reviewed stroke.';return;}const t=packet.tasks[index],author=$('author').value.trim();const body={event_id:$('event').value,event_confirmed:$('single').checked,author_id:author,author_role:'coach',reviewer_id:author,attribute:$('attribute').value,label:verdict,notes:$('notes').value,single_stroke_confirmed:true,reviewed:true,stroke_span_s:range.map(x=>x+t.source_start_s)};$('save').disabled=true;try{const res=await fetch(`/api/feedback/${encodeURIComponent(t.task_id)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await res.json();if(!res.ok)throw new Error(data.error);t.feedback=data.feedback;localStorage.setItem('reviewer',author);$('status').textContent='Judgment saved.';$('progress').textContent=`${packet.tasks.filter(t=>t.feedback?.reviewed).length} reviewed`;}catch(e){$('status').textContent=e.message;}finally{$('save').disabled=false;}};
-fetch('/api/tasks').then(r=>r.json()).then(data=>{packet=data;if(packet.tasks.length)show();else $('status').textContent='No review tasks are available.';}).catch(e=>$('status').textContent=e.message);
-$('candidate').onclick=()=>{const t=packet.tasks[index],spans=t.candidate_spans_s||[];if(!spans.length)return;const c=spans[candidateIndex++%spans.length];range=c.map(x=>x-t.source_start_s);$('video').currentTime=Math.max(0,range[0]);$('video').pause();$('single').checked=false;$('reviewed').checked=false;pick(null);span();$('status').textContent=`Candidate ${((candidateIndex-1)%spans.length)+1}: verify the person, event and stroke bounds before judging.`;};
-setInterval(async()=>{try{const data=await (await fetch('/api/candidates')).json();if(!packet)return;for(const row of data.tasks){const t=packet.tasks.find(t=>t.task_id===row.task_id);if(t)t.candidate_spans_s=row.candidate_spans_s||[];}const t=packet.tasks[index];$('candidate').disabled=!(t?.candidate_spans_s?.length);$('candidate-status').textContent=t?.candidate_spans_s?.length?`${t.candidate_spans_s.length} unreviewed detections · verify bounds`:'';}catch(e){}},30000);
-$('another').onclick=async()=>{try{const res=await fetch(`/api/another/${encodeURIComponent(packet.tasks[index].task_id)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const data=await res.json();if(!res.ok)throw new Error(data.error);packet.tasks.push(data.task);index=packet.tasks.length-1;show();}catch(e){$('status').textContent=e.message;}};
+function pick(v,trackDirty=true){
+  verdict=v;
+  for(const k of ['red','green'])$(k).setAttribute('aria-pressed',String(k===v));
+  if(trackDirty)updateDirty();
+}
+
+$('green').onclick=()=>pick('green');
+$('red').onclick=()=>pick('red');
+$('prev').onclick=()=>{if(!confirmDiscardIfDirty())return;index--;show();};
+$('next').onclick=()=>{if(!confirmDiscardIfDirty())return;index++;show();};
+$('start').onclick=setStart;
+$('end').onclick=setEnd;
+$('replay').onclick=startReplay;
+$('step-back').onclick=()=>stepFrame(-1);
+$('step-forward').onclick=()=>stepFrame(1);
+for(const [rate,id] of RATES){
+  $(id).onclick=()=>setRate(rate);
+}
+
+$('video').addEventListener('loadedmetadata',applyRate);
+$('video').addEventListener('pause',()=>{if(replaying)stopReplay(false);});
+$('video').addEventListener('ended',()=>{if(replaying)stopReplay(false);});
+$('video').ontimeupdate=()=>{if(replaying&&$('video').currentTime>=range[1])stopReplay(true);};
+
+$('form').addEventListener('input',updateDirty);
+$('form').addEventListener('change',updateDirty);
+
+window.addEventListener('beforeunload',e=>{
+  if(isDirty){
+    e.preventDefault();
+    e.returnValue='';
+  }
+});
+
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const tag=e.target?.tagName;
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||e.target?.isContentEditable)return;
+  const v=$('video');
+  const inVideo=e.target===v||v.contains(e.target);
+  if(e.code==='Space'||e.key===' '){
+    if(inVideo){
+      if(replaying)stopReplay(false);
+      return;
+    }
+    e.preventDefault();
+    if(v.paused){
+      const p=v.play();
+      if(p&&typeof p.catch==='function')p.catch(()=>{});
+    }else{
+      stopReplay(false);
+      v.pause();
+    }
+    return;
+  }
+  if(e.key==='ArrowLeft'){if(inVideo)return;e.preventDefault();stepFrame(-1);return;}
+  if(e.key==='ArrowRight'){if(inVideo)return;e.preventDefault();stepFrame(1);return;}
+  const k=e.key.toLowerCase();
+  if(k==='i'||e.key==='['){setStart();return;}
+  if(k==='o'||e.key===']'){setEnd();return;}
+  if(k==='g'){pick('green');return;}
+  if(k==='r'){pick('red');return;}
+  if(k==='p'){startReplay();return;}
+  if(e.key==='1'){setRate(0.25);return;}
+  if(e.key==='2'){setRate(0.5);return;}
+  if(e.key==='3'){setRate(1);return;}
+});
+
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  $('status').textContent='';
+  if(!verdict||!$('single').checked||!$('reviewed').checked||range[1]<=range[0]){
+    $('status').textContent='Choose a judgment and confirm one reviewed stroke.';
+    return;
+  }
+  const t=packet.tasks[index],author=$('author').value.trim();
+  const body={
+    event_id:$('event').value,
+    event_confirmed:$('single').checked,
+    author_id:author,
+    author_role:'coach',
+    reviewer_id:author,
+    attribute:$('attribute').value,
+    label:verdict,
+    notes:$('notes').value,
+    single_stroke_confirmed:true,
+    reviewed:true,
+    stroke_span_s:range.map(x=>x+t.source_start_s),
+  };
+  $('save').disabled=true;
+  try{
+    const res=await fetch(`/api/feedback/${encodeURIComponent(t.task_id)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await res.json();
+    if(!res.ok)throw new Error(data.error);
+    t.feedback=data.feedback;
+    localStorage.setItem('reviewer',author);
+    savedSnapshot=snapshot();
+    isDirty=false;
+    $('status').textContent='Judgment saved.';
+    $('progress').textContent=`${packet.tasks.filter(t=>t.feedback?.reviewed).length} reviewed`;
+  }catch(err){
+    $('status').textContent=err.message;
+  }finally{
+    $('save').disabled=false;
+  }
+};
+
+fetch('/api/tasks').then(r=>r.json()).then(data=>{
+  packet=data;
+  if(packet.tasks.length)show();
+  else $('status').textContent='No review tasks are available.';
+}).catch(e=>$('status').textContent=e.message);
+
+$('candidate').onclick=()=>{
+  const t=packet.tasks[index],spans=t.candidate_spans_s||[];
+  if(!spans.length)return;
+  stopReplay(false);
+  const c=spans[candidateIndex++%spans.length];
+  range=c.map(x=>x-t.source_start_s);
+  $('video').currentTime=Math.max(0,range[0]);
+  $('video').pause();
+  $('single').checked=false;
+  $('reviewed').checked=false;
+  pick(null,false);
+  span();
+  updateDirty();
+  $('status').textContent=`Candidate ${((candidateIndex-1)%spans.length)+1}: verify the person, event and stroke bounds before judging.`;
+};
+
+setInterval(async()=>{
+  try{
+    const data=await (await fetch('/api/candidates')).json();
+    if(!packet)return;
+    for(const row of data.tasks){
+      const t=packet.tasks.find(t=>t.task_id===row.task_id);
+      if(t)t.candidate_spans_s=row.candidate_spans_s||[];
+    }
+    const t=packet.tasks[index];
+    $('candidate').disabled=!(t?.candidate_spans_s?.length);
+    $('candidate-status').textContent=t?.candidate_spans_s?.length?`${t.candidate_spans_s.length} unreviewed detections · verify bounds`:'';
+  }catch(e){}
+},30000);
+
+$('another').onclick=async()=>{
+  if(!confirmDiscardIfDirty())return;
+  try{
+    const res=await fetch(`/api/another/${encodeURIComponent(packet.tasks[index].task_id)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const data=await res.json();
+    if(!res.ok)throw new Error(data.error);
+    packet.tasks.push(data.task);
+    index=packet.tasks.length-1;
+    show();
+  }catch(e){
+    $('status').textContent=e.message;
+  }
+};
 </script></html>

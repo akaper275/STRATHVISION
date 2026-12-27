@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -37,4 +38,70 @@ Future<String> retainPickedVideo(
     }
     rethrow;
   }
+}
+
+String _normalizeClipPath(String path) {
+  var resolved = path;
+  try {
+    resolved = File(path).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    // Fall back to lexical normalization when the path does not exist on disk.
+  }
+  final normalized = p.posix.normalize(resolved);
+  return normalized.startsWith('/private/var/')
+      ? normalized.substring('/private'.length)
+      : normalized;
+}
+
+/// Removes `imported_clips/clip-*` directories that are no longer referenced
+/// by any saved project. Returns the count of deleted directories.
+Future<int> pruneOrphanedImportedClips(
+  Iterable<String> referencedPaths, {
+  Future<Directory> Function()? supportDirectory,
+}) async {
+  final Directory support;
+  try {
+    support = await (supportDirectory ?? getApplicationSupportDirectory)();
+  } on MissingPluginException {
+    return 0;
+  }
+  final imports = Directory(p.join(support.path, 'imported_clips'));
+  if (!await imports.exists()) return 0;
+
+  final referenced = {
+    for (final path in referencedPaths)
+      if (path.isNotEmpty) _normalizeClipPath(path),
+  };
+
+  var deleted = 0;
+  try {
+    await for (final entity in imports.list()) {
+      if (entity is! Directory ||
+          !p.basename(entity.path).startsWith('clip-')) {
+        continue;
+      }
+      var keep = false;
+      try {
+        await for (final child in entity.list(recursive: true)) {
+          if (child is File &&
+              referenced.contains(_normalizeClipPath(child.path))) {
+            keep = true;
+            break;
+          }
+        }
+      } on FileSystemException {
+        continue;
+      }
+      if (keep) continue;
+      try {
+        await entity.delete(recursive: true);
+        deleted++;
+      } on FileSystemException {
+        // Leave locked or inaccessible entries and continue pruning others.
+      }
+    }
+  } on FileSystemException {
+    return deleted;
+  }
+  return deleted;
 }

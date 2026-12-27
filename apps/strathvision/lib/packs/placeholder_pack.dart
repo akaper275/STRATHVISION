@@ -25,6 +25,7 @@ class PackInfo {
   List<String> get moreAttributes => definition.moreAttributes;
 
   AnalysisPack get analysisPack => event.analysis;
+  bool get isProvisional => event.provisional;
 
   /// Display labels from the pack. Missing labels fall back to the id.
   String phaseLabel(String id) => definition.phaseLabels[id] ?? id;

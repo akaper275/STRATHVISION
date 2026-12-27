@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:analysis_engine/analysis_engine.dart';
@@ -9,8 +10,25 @@ import 'package:strathvision/analysis/analysis_controller.dart';
 import 'package:strathvision/data/database.dart';
 import 'package:strathvision/main.dart';
 import 'package:strathvision/packs/placeholder_pack.dart';
+import 'package:strathvision/profiles/profile_package.dart';
+import 'package:strathvision/screens/analysis_panel.dart';
+import 'package:strathvision/vision/pose_service.dart';
+import 'package:strathvision/workspace/project.dart';
+import 'package:strathvision/workspace/workspace_controller.dart';
 
 import 'support/fake_stage_player.dart';
+
+class _MemStore implements ProjectStore {
+  @override
+  Future<void> saveProject(Project project) async {}
+}
+
+class _FpsPlayer extends FakeStagePlayer {
+  _FpsPlayer(this._fps);
+  final double _fps;
+  @override
+  Future<double> frameRate() async => _fps;
+}
 
 /// Inspect all measurement rows, including those below the readable viewport.
 void main() {
@@ -94,6 +112,9 @@ void main() {
     for (final key in (json['metrics'] as Map).keys) {
       await inspectRow(tester, 'metric-$key');
     }
+    expect(find.byKey(const Key('residual-slope_residual')), findsNothing);
+    await inspectRow(tester, 'technical-details');
+    await tap(tester, 'technical-details');
     await inspectRow(tester, 'residual-slope_residual');
     await tap(tester, 'step-forward');
     expect(players[0].position, FakeStagePlayer.frame);
@@ -237,5 +258,336 @@ void main() {
     for (final metric in pack.metrics) {
       expect(placeholderPack.metricLabel(metric.key), isNot(metric.key));
     }
+  });
+
+  testWidgets('cancellable runner reports per-stage progress, landmarks, and cancels cleanly', (tester) async {
+    final a = FakeStagePlayer();
+    final b = FakeStagePlayer();
+    final ws = WorkspaceController(
+      project: const Project(projectId: 'p', name: 'Review'),
+      store: _MemStore(),
+      playerA: a,
+      playerB: b,
+    );
+    await ws.loadClip(Stage.a, '/clips/a.mp4');
+    await ws.loadClip(Stage.b, '/clips/b.mp4');
+    ws.setActiveStage(Stage.a);
+
+    final completers = <String, Completer<AnalysisDetail>>{};
+    final tokens = <String, CancellationToken>{};
+    final analysis = AnalysisController(
+      workspace: ws,
+      pack: pack,
+      run: (clip, _, _) => AnalysisEngine(pack: pack).analyzeDetailed(clip),
+      runCancellable: (clip, patches, reference, {onProgress, cancel, onLandmarks}) async {
+        tokens[clip.clipId] = cancel!;
+        onProgress?.call(0.42);
+        onLandmarks?.call(10, List<double>.filled(66, 12.0), 640, 480);
+        final c = completers[clip.clipId] = Completer<AnalysisDetail>();
+        return c.future;
+      },
+    );
+    addTearDown(() async {
+      analysis.dispose();
+      ws.dispose();
+      await a.dispose();
+      await b.dispose();
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ListenableBuilder(
+          listenable: analysis,
+          builder: (_, _) => AnalysisPanel(analysis: analysis, pack: placeholderPack),
+        ),
+      ),
+    ));
+
+    unawaited(analysis.analyze());
+    await tester.pump();
+    expect(analysis.running, isTrue);
+    expect(analysis.progress.value, closeTo(0.42, 1e-6));
+    expect(find.byKey(const Key('analysis-cancel')), findsOneWidget);
+    expect(find.text('Tracking the body… 42%'), findsOneWidget);
+
+    // Switching stage updates progress to the active stage's progress (null here).
+    ws.setActiveStage(Stage.b);
+    await tester.pump();
+    expect(analysis.progress.value, isNull);
+    expect(analysis.running, isFalse);
+
+    // Switching back restores stage A's progress and cancel button.
+    ws.setActiveStage(Stage.a);
+    await tester.pump();
+    expect(analysis.progress.value, closeTo(0.42, 1e-6));
+    expect(find.byKey(const Key('analysis-cancel')), findsOneWidget);
+
+    // Cancel via UI button aborts cleanly.
+    await tester.tap(find.byKey(const Key('analysis-cancel')));
+    await tester.pump();
+    final clipAId = ws.clipOn(Stage.a)!.clipId;
+    expect(tokens[clipAId]!.isCancelled, isTrue);
+    expect(analysis.running, isFalse);
+    expect(analysis.progress.value, isNull);
+
+    // Late resolution of the cancelled run is ignored.
+    completers[clipAId]!.complete(await AnalysisEngine(pack: pack).analyzeDetailed(
+      ClipSource(clipId: clipAId, path: '/clips/a.mp4', durationMs: 6000, fps: 30),
+    ));
+    await tester.pump();
+    expect(analysis.result, isNull);
+
+    // Fresh run completes and stores landmarks + toggleable overlay.
+    unawaited(analysis.analyze());
+    await tester.pump();
+    completers[clipAId]!.complete(await AnalysisEngine(pack: pack).analyzeDetailed(
+      ClipSource(clipId: clipAId, path: '/clips/a.mp4', durationMs: 6000, fps: 30),
+    ));
+    await tester.pumpAndSettle();
+    expect(analysis.landmarksFor(clipAId), hasLength(1));
+    expect(analysis.showPoseOverlay, isFalse);
+    expect(find.byKey(const Key('toggle-pose-overlay')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('toggle-pose-overlay')));
+    await tester.pump();
+    expect(analysis.showPoseOverlay, isTrue);
+    expect(analysis.analysisFor(clipAId), isNotNull);
+    expect(analysis.fpsFor(clipAId), 30);
+    expect(analysis.fpsFor(null), 30);
+
+    await unmountApp(tester);
+  });
+
+  test('fpsFor returns each clip recorded fps independently of activeStage', () async {
+    final a = _FpsPlayer(60);
+    final b = _FpsPlayer(24);
+    final ws = WorkspaceController(
+      project: const Project(projectId: 'p', name: 'Review'),
+      store: _MemStore(),
+      playerA: a,
+      playerB: b,
+    );
+    await ws.loadClip(Stage.a, '/clips/a60.mp4');
+    await ws.loadClip(Stage.b, '/clips/b24.mp4');
+
+    final analysis = AnalysisController(
+      workspace: ws,
+      pack: pack,
+      run: (clip, _, _) => AnalysisEngine(pack: pack).analyzeDetailed(clip),
+    );
+    addTearDown(() async {
+      analysis.dispose();
+      ws.dispose();
+      await a.dispose();
+      await b.dispose();
+    });
+
+    ws.setActiveStage(Stage.a);
+    await analysis.analyze();
+    ws.setActiveStage(Stage.b);
+    await analysis.analyze();
+
+    final clipAId = ws.clipOn(Stage.a)!.clipId;
+    final clipBId = ws.clipOn(Stage.b)!.clipId;
+    expect(analysis.fpsFor(clipAId), 60);
+    expect(analysis.fpsFor(clipBId), 24);
+    expect(analysis.fps, 24);
+    ws.setActiveStage(Stage.a);
+    expect(analysis.fps, 60);
+    expect(analysis.fpsFor(clipBId), 24);
+  });
+
+  testWidgets('profile-issue-banner surfaces missingProfileKey in contextual observation mode', (tester) async {
+    final a = FakeStagePlayer();
+    final b = FakeStagePlayer();
+    final ws = WorkspaceController(
+      project: const Project(projectId: 'p', name: 'Review'),
+      store: _MemStore(),
+      playerA: a,
+      playerB: b,
+    );
+    await ws.loadClip(Stage.a, '/clips/a.mp4');
+    var runs = 0;
+    const newer = ProfileChoice(profileId: 'coach', version: 2, label: 'Coach · v2', path: '/v2');
+    final analysis = AnalysisController(
+      workspace: ws,
+      pack: pack,
+      run: (clip, _, _) async {
+        runs++;
+        return AnalysisEngine(pack: pack).analyzeDetailed(clip);
+      },
+      listProfiles: () async => [newer],
+      preferredProfileKey: 'coach@1',
+      restoreProfileSelection: true,
+    );
+    addTearDown(() async {
+      analysis.dispose();
+      ws.dispose();
+      await a.dispose();
+      await b.dispose();
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ListenableBuilder(
+          listenable: analysis,
+          builder: (_, _) => AnalysisPanel(
+            analysis: analysis,
+            pack: placeholderPack,
+            contextual: true,
+          ),
+        ),
+      ),
+    ));
+
+    await tester.runAsync(analysis.analyze);
+    await tester.pumpAndSettle();
+    expect(runs, 0);
+    expect(find.byKey(const Key('profile-issue-banner')), findsOneWidget);
+    expect(find.byKey(const Key('measure-without-profile')), findsOneWidget);
+    expect(find.byKey(const Key('choose-other-profile')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('measure-without-profile')));
+    await tester.pumpAndSettle();
+    expect(runs, 1);
+    expect(find.byKey(const Key('profile-issue-banner')), findsNothing);
+    expect(find.byKey(const Key('analysis-observation')), findsOneWidget);
+
+    await unmountApp(tester);
+  });
+
+  testWidgets('observation shows phase tabs, stroke stepper, style chip, and provisional badge', (tester) async {
+    final a = FakeStagePlayer();
+    final b = FakeStagePlayer();
+    final ws = WorkspaceController(
+      project: const Project(projectId: 'p', name: 'Review'),
+      store: _MemStore(),
+      playerA: a,
+      playerB: b,
+    );
+    await ws.loadClip(Stage.a, '/clips/a.mp4');
+
+    final provisionalDef = PackDefinition.parse(
+      placeholderPackJson.replaceFirst(
+        '"event_id": "placeholder",',
+        '"event_id": "placeholder", "provisional": true,',
+      ),
+    );
+    final provisionalPack = PackInfo(provisionalDef, provisionalDef.events.first);
+
+    final profBuilder = ProfileBuilder(
+      engine: AnalysisEngine(pack: pack, pose: const StubPoseEstimator(styleSeed: 42)),
+    );
+    final refClips = await Future.wait([
+      for (var i = 0; i < 15; i++)
+        profBuilder.evaluate(
+          ClipSource(clipId: 'r-$i', path: '/r$i', durationMs: 6000, fps: 30),
+          displayName: 'r-$i',
+        ),
+    ]);
+    final profile = (profBuilder.build(
+      coachName: 'Coach',
+      clips: refClips,
+      newProfileId: 'prof-1',
+      now: DateTime.utc(2026, 11, 4),
+    ) as BuildReady).profile;
+
+    final engine = AnalysisEngine(pack: pack);
+    final s0Detail = await engine.analyzeDetailed(
+      const ClipSource(clipId: 'c', path: '/c', durationMs: 6000, fps: 30, startFrame: 0, endFrame: 60),
+    );
+    final s1Detail = await engine.analyzeDetailed(
+      const ClipSource(clipId: 'c', path: '/c', durationMs: 6000, fps: 30, startFrame: 70, endFrame: 130),
+    );
+    final strokes = [
+      StrokeDetail(
+        clipId: 'c',
+        index: 0,
+        startFrame: 0,
+        endFrame: 60,
+        fps: 30,
+        detail: s0Detail,
+        dropoutSeconds: 0,
+        pack: pack,
+      ),
+      StrokeDetail(
+        clipId: 'c',
+        index: 1,
+        startFrame: 70,
+        endFrame: 130,
+        fps: 30,
+        detail: s1Detail,
+        dropoutSeconds: 0,
+        pack: pack,
+      ),
+    ];
+
+    final analysis = AnalysisController(
+      workspace: ws,
+      pack: pack,
+      listProfiles: () async => const [
+        ProfileChoice(profileId: 'prof-1', version: 1, label: 'Coach · v1', path: '/p.zip'),
+      ],
+      loadBundle: (_) async => ProfileBundle(profile: profile, patchFiles: const {}),
+      run: (clip, _, _) async => AnalysisDetail(
+        s0Detail.outcome,
+        s0Detail.phasePoseConfidence,
+        strokes: 2,
+        usableStrokes: 2,
+        strokeDetails: strokes,
+      ),
+    );
+    addTearDown(() async {
+      analysis.dispose();
+      ws.dispose();
+      await a.dispose();
+      await b.dispose();
+    });
+
+    final seeks = <Duration>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 420,
+          height: 800,
+          child: ListenableBuilder(
+            listenable: analysis,
+            builder: (_, _) => AnalysisPanel(
+              analysis: analysis,
+              pack: provisionalPack,
+              contextual: true,
+              onSeek: seeks.add,
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.runAsync(analysis.analyze);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('provisional-badge')), findsOneWidget);
+    expect(find.byKey(const Key('observation-style-chip')), findsOneWidget);
+    expect(find.byKey(const Key('stroke-stepper')), findsOneWidget);
+    expect(find.text('Stroke 1 of 2'), findsOneWidget);
+    expect(find.byKey(const Key('phase-tabs')), findsOneWidget);
+    expect(find.byKey(const Key('phase-tab-phase_1')), findsOneWidget);
+    expect(find.byKey(const Key('phase-tab-phase_2')), findsOneWidget);
+    expect(find.byKey(const Key('phase-tab-phase_3')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('phase-tab-phase_2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Phase 2'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('stroke-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Stroke 2 of 2'), findsOneWidget);
+    expect(seeks.last, Duration(milliseconds: (70 * 1000 / 30).round()));
+
+    // Tapping style-match chip switches into evidence/comparison view.
+    await tester.tap(find.byKey(const Key('observation-style-chip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('comparison')), findsOneWidget);
+
+    await unmountApp(tester);
   });
 }

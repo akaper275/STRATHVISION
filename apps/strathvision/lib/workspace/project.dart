@@ -156,6 +156,14 @@ class Annotation {
   final String text;
   final DateTime createdAt;
 
+  Annotation copyWith({String? text, int? timeMs}) => Annotation(
+    annotationId: annotationId,
+    clipId: clipId,
+    timeMs: timeMs ?? this.timeMs,
+    text: text ?? this.text,
+    createdAt: createdAt,
+  );
+
   Map<String, Object?> toJson() => {
     'annotation_id': annotationId,
     'clip_id': clipId,

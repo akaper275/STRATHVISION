@@ -5,9 +5,14 @@ import 'pack.dart';
 
 /// One event in a pack: its display label and analysis section.
 class PackEvent {
-  const PackEvent({required this.label, required this.analysis});
+  const PackEvent({
+    required this.label,
+    required this.analysis,
+    this.provisional = false,
+  });
   final String label;
   final AnalysisPack analysis;
+  final bool provisional;
   String get eventId => analysis.eventId;
 }
 
@@ -92,12 +97,21 @@ class PackDefinition {
         if (label is! String || label.isEmpty) {
           problems.add('events[$i].label must be a non-empty string');
         }
+        final rawProvisional = e['provisional'];
+        if (rawProvisional != null && rawProvisional is! bool) {
+          problems.add('events[$i].provisional must be a boolean');
+        }
+        final provisional = rawProvisional == true;
         try {
           final analysis = AnalysisPack.fromJson({...e, 'pack_id': packId});
           if (events.any((x) => x.eventId == analysis.eventId)) {
             problems.add('events[$i].event_id is duplicated');
           } else if (label is String) {
-            events.add(PackEvent(label: label, analysis: analysis));
+            events.add(PackEvent(
+              label: label,
+              analysis: analysis,
+              provisional: provisional,
+            ));
           }
         } on AnalysisError catch (err) {
           for (final p in (err.details['problems'] as List? ?? [err.message])) {

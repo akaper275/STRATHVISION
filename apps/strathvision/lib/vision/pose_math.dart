@@ -4,6 +4,21 @@ import 'dart:typed_data';
 /// Model input size (BlazePose landmark model).
 const poseInputSize = 256;
 
+/// One frame's 2D landmarks (33 × x, y in raw decoded frame pixels).
+class PoseLandmarkFrame {
+  const PoseLandmarkFrame({
+    required this.frame,
+    required this.xy,
+    required this.width,
+    required this.height,
+  });
+
+  final int frame;
+  final List<double> xy;
+  final int width;
+  final int height;
+}
+
 /// A square region of the frame, in frame pixels.
 class Roi {
   const Roi(this.cx, this.cy, this.size);

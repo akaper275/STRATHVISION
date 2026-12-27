@@ -31,8 +31,10 @@ abstract final class SvTheme {
         ).copyWith(
           primary: accent,
           onPrimary: dark ? SvColors.graphite : SvColors.white,
-          primaryContainer: SvColors.cobalt,
-          onPrimaryContainer: SvColors.white,
+          primaryContainer: dark
+              ? const Color(0xFF1B2E66)
+              : const Color(0xFFE2E9FD),
+          onPrimaryContainer: dark ? SvColors.white : SvColors.ink,
           secondary: accent,
           onSecondary: dark ? SvColors.graphite : SvColors.white,
           surface: surface,

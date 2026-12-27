@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory;
 import 'dart:math' as math;
 
 import 'package:analysis_engine/analysis_engine.dart' show PackDefinition;
@@ -10,6 +11,7 @@ import 'package:path/path.dart' as p;
 import '../analysis/analysis_controller.dart';
 import '../data/database.dart';
 import '../design/sv_theme.dart';
+import '../media/picked_video.dart';
 import '../media/thumbnail_service.dart';
 import '../packs/placeholder_pack.dart';
 import '../workspace/project.dart' show Project;
@@ -29,6 +31,7 @@ class FootageLibraryScreen extends StatefulWidget {
     this.analysisRunner,
     this.thumbnails,
     this.sourceSignature = presentationSignature,
+    this.supportDirectory,
   });
   final AppDatabase db;
   final List<PackDefinition> packs;
@@ -38,6 +41,7 @@ class FootageLibraryScreen extends StatefulWidget {
   final AnalysisRunner? analysisRunner;
   final ThumbnailService? thumbnails;
   final Future<String?> Function(String path) sourceSignature;
+  final Future<Directory> Function()? supportDirectory;
   @override
   State<FootageLibraryScreen> createState() => _FootageLibraryScreenState();
 }
@@ -160,7 +164,15 @@ class _FootageLibraryScreenState extends State<FootageLibraryScreen> {
             for (final event in _events)
               ListTile(
                 key: Key('event-${event.key}'),
-                title: Text(event.label),
+                title: Row(
+                  children: [
+                    Flexible(child: Text(event.label)),
+                    if (event.isProvisional) ...[
+                      const SizedBox(width: 8),
+                      const _ProvisionalBadge(),
+                    ],
+                  ],
+                ),
                 selected: selected == event.key,
                 onTap: () => Navigator.pop(context, event.key),
               ),
@@ -175,6 +187,68 @@ class _FootageLibraryScreenState extends State<FootageLibraryScreen> {
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Could not save the event preference.');
+      }
+    }
+  }
+
+  Future<void> _rename(ProjectRow row) async {
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameDialog(
+        title: 'Rename review',
+        label: 'Review name',
+        initialValue: row.name,
+        inputKey: const Key('rename-project-input'),
+        saveKey: const Key('rename-project-save'),
+      ),
+    );
+    if (nextName == null || nextName.trim().isEmpty || !mounted) return;
+    try {
+      await widget.db.renameProject(row.projectId, nextName);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not rename this saved review.');
+      }
+    }
+  }
+
+  Future<void> _delete(ProjectRow row) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete "${row.name}"?'),
+        content: const Text(
+          'Original videos on your device are not deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('delete-project-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.db.deleteProject(row.projectId);
+      final remaining = await widget.db.allProjects();
+      final paths = [
+        for (final project in remaining)
+          for (final clip in project.clips)
+            if (clip.path.isNotEmpty) clip.path,
+      ];
+      await pruneOrphanedImportedClips(
+        paths,
+        supportDirectory: widget.supportDirectory,
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not delete this saved review.');
       }
     }
   }
@@ -420,6 +494,12 @@ class _FootageLibraryScreenState extends State<FootageLibraryScreen> {
                                                 onOpen: _opening
                                                     ? null
                                                     : () => _reopen(row),
+                                                onRename: _opening
+                                                    ? null
+                                                    : () => _rename(row),
+                                                onDelete: _opening
+                                                    ? null
+                                                    : () => _delete(row),
                                               ),
                                             ),
                                           );
@@ -477,11 +557,15 @@ class ReviewFilmTile extends StatefulWidget {
     required this.previews,
     required this.onOpen,
     this.viewedAt,
+    this.onRename,
+    this.onDelete,
   });
   final ProjectRow row;
   final DateTime? viewedAt;
   final ThumbnailService previews;
   final VoidCallback? onOpen;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
   @override
   State<ReviewFilmTile> createState() => _ReviewFilmTileState();
 }
@@ -558,23 +642,58 @@ class _ReviewFilmTileState extends State<ReviewFilmTile> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+              padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    widget.row.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(color: SvColors.white),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.row.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(color: SvColors.white),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${widget.viewedAt == null ? 'Edited' : 'Viewed'} ${_date(widget.viewedAt ?? widget.row.updatedAt)}',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: const Color(0xFFAFB8BF)),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${widget.viewedAt == null ? 'Edited' : 'Viewed'} ${_date(widget.viewedAt ?? widget.row.updatedAt)}',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: const Color(0xFFAFB8BF)),
-                  ),
+                  if (widget.onRename != null || widget.onDelete != null)
+                    PopupMenuButton<String>(
+                      key: Key('project-menu-${widget.row.projectId}'),
+                      tooltip: 'Review options',
+                      icon: const Icon(Icons.more_vert, color: SvColors.white),
+                      padding: const EdgeInsets.all(12),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onSelected: (value) {
+                        if (value == 'rename') widget.onRename?.call();
+                        if (value == 'delete') widget.onDelete?.call();
+                      },
+                      itemBuilder: (_) => [
+                        if (widget.onRename != null)
+                          PopupMenuItem(
+                            key: Key('rename-project-${widget.row.projectId}'),
+                            value: 'rename',
+                            child: const Text('Rename'),
+                          ),
+                        if (widget.onDelete != null)
+                          PopupMenuItem(
+                            key: Key('delete-project-${widget.row.projectId}'),
+                            value: 'delete',
+                            child: const Text('Delete'),
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -600,4 +719,86 @@ class _ReviewFilmTileState extends State<ReviewFilmTile> {
     final d = value.toLocal();
     return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   }
+}
+
+class _ProvisionalBadge extends StatelessWidget {
+  const _ProvisionalBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('provisional-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        'Provisional',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: scheme.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog({
+    required this.title,
+    required this.label,
+    required this.initialValue,
+    required this.inputKey,
+    required this.saveKey,
+  });
+
+  final String title;
+  final String label;
+  final String initialValue;
+  final Key inputKey;
+  final Key saveKey;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final _controller = TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      key: widget.inputKey,
+      controller: _controller,
+      autofocus: true,
+      decoration: InputDecoration(labelText: widget.label),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) {
+        final trimmed = _controller.text.trim();
+        if (trimmed.isNotEmpty) Navigator.pop(context, trimmed);
+      },
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: widget.saveKey,
+        onPressed: _controller.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, _controller.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:analysis_engine/analysis_engine.dart' show PackDefinition;
@@ -12,6 +13,7 @@ import 'package:media_kit/media_kit.dart';
 import 'analysis/analysis_controller.dart';
 import 'data/database.dart';
 import 'design/sv_theme.dart';
+import 'media/picked_video.dart';
 import 'media/thumbnail_service.dart';
 import 'screens/footage_library_screen.dart';
 import 'packs/pack_registry.dart';
@@ -36,6 +38,19 @@ Future<void> main() async {
   final packs = await loadPacks(rootBundle);
   final db = AppDatabase();
   runApp(StrathvisionApp(db: db, packs: packs));
+  unawaited(() async {
+    try {
+      final projects = await db.allProjects();
+      final paths = [
+        for (final project in projects)
+          for (final clip in project.clips)
+            if (clip.path.isNotEmpty) clip.path,
+      ];
+      await pruneOrphanedImportedClips(paths);
+    } catch (_) {
+      // Startup orphan cleanup must never disrupt app launch.
+    }
+  }());
   final inbox = await db.watchSetting(inboxFolderKey).first;
   if (inbox != null) {
     final support = await getApplicationSupportDirectory();

@@ -168,6 +168,7 @@ void main() {
       expect(analysis.comparison, isNull);
       ws.setActiveStage(Stage.a);
       expect(analysis.analysis, isNull);
+      expect(analysis.analysisFor(ws.clipOn(Stage.a)!.clipId), isNotNull);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -202,6 +203,8 @@ void main() {
       // Stub phases are low-confidence: the result warns rather than hides it.
       expect(r.warnings, isNotEmpty);
       expect(find.byKey(const Key('warning-0')), findsOneWidget);
+      expect(r.isLowConfidenceScore, isTrue);
+      expect(find.byKey(const Key('low-confidence-score-badge')), findsOneWidget);
 
       // Expand the top delta: definition, values, phase.
       final top = r.rankedDeltas.first;

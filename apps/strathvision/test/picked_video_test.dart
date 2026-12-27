@@ -111,4 +111,112 @@ void main() {
       );
     },
   );
+
+  group('pruneOrphanedImportedClips', () {
+    test('returns 0 when imported_clips does not exist', () async {
+      final deleted = await pruneOrphanedImportedClips(
+        const ['/some/path.MOV'],
+        supportDirectory: () async => support,
+      );
+      expect(deleted, 0);
+    });
+
+    test('deletes unreferenced clip-* dirs and keeps referenced ones', () async {
+      final imports = await Directory(
+        p.join(support.path, 'imported_clips'),
+      ).create(recursive: true);
+      final keepDir = await Directory(p.join(imports.path, 'clip-keep')).create();
+      final keepFile = await File(
+        p.join(keepDir.path, 'swing.MOV'),
+      ).writeAsBytes([1, 2]);
+      final orphanDir = await Directory(
+        p.join(imports.path, 'clip-orphan'),
+      ).create();
+      await File(p.join(orphanDir.path, 'old.MOV')).writeAsBytes([3, 4]);
+      final emptyOrphan = await Directory(
+        p.join(imports.path, 'clip-empty'),
+      ).create();
+      final unrelatedDir = await Directory(
+        p.join(imports.path, 'other-folder'),
+      ).create();
+
+      final deleted = await pruneOrphanedImportedClips(
+        [p.join(keepDir.path, '.', 'swing.MOV')],
+        supportDirectory: () async => support,
+      );
+
+      expect(deleted, 2);
+      expect(await keepDir.exists(), isTrue);
+      expect(await keepFile.exists(), isTrue);
+      expect(await orphanDir.exists(), isFalse);
+      expect(await emptyOrphan.exists(), isFalse);
+      expect(await unrelatedDir.exists(), isTrue);
+    });
+
+    test('handles /private/var prefix normalization', () async {
+      final imports = await Directory(
+        p.join(support.path, 'imported_clips'),
+      ).create(recursive: true);
+      final keepDir = await Directory(p.join(imports.path, 'clip-ios')).create();
+      final keepFile = await File(
+        p.join(keepDir.path, 'clip.MOV'),
+      ).writeAsBytes([9]);
+      final privateAlias = '/private${keepFile.path}';
+      // Also verify pruning works cleanly with non-matching /private/var path.
+      final deleted = await pruneOrphanedImportedClips(
+        [privateAlias],
+        supportDirectory: () async => support,
+      );
+      // Note: only strips `/private/var/` prefix (iOS sandbox alias), not `/private/tmp`.
+      // On Linux temp paths (/tmp/...), `/private/tmp` is not a /private/var alias.
+      if (keepFile.path.startsWith('/var/')) {
+        expect(deleted, 0);
+        expect(await keepDir.exists(), isTrue);
+      } else {
+        expect(deleted, 1);
+      }
+    });
+
+    test(
+      'preserves active clips when supportDirectory traverses a symlink',
+      () async {
+        final realSupport = await Directory(
+          p.join(root.path, 'real_support'),
+        ).create();
+        final linkSupport = await Link(
+          p.join(root.path, 'link_support'),
+        ).create(realSupport.path);
+        final src = await File(
+          p.join(temporary.path, 'swing.MOV'),
+        ).writeAsBytes([1, 2, 3]);
+        final orphanSrc = await File(
+          p.join(temporary.path, 'orphan.MOV'),
+        ).writeAsBytes([4, 5, 6]);
+
+        final activeViaLink = await retainPickedVideo(
+          src.path,
+          onIOS: true,
+          supportDirectory: () async => Directory(linkSupport.path),
+        );
+        final orphan = await retainPickedVideo(
+          orphanSrc.path,
+          onIOS: true,
+          supportDirectory: () async => Directory(linkSupport.path),
+        );
+
+        final canonicalActive = File(activeViaLink).resolveSymbolicLinksSync();
+        final deleted = await pruneOrphanedImportedClips(
+          [canonicalActive],
+          supportDirectory: () async => Directory(linkSupport.path),
+        );
+
+        expect(deleted, 1);
+        expect(await File(activeViaLink).exists(), isTrue);
+        expect(await File(orphan).exists(), isFalse);
+      },
+      skip: Platform.isWindows
+          ? 'Windows links require optional privileges.'
+          : false,
+    );
+  });
 }

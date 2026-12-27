@@ -1,11 +1,11 @@
-import 'dart:typed_data';
-
 import 'package:analysis_engine/analysis_engine.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strathvision/analysis/analysis_controller.dart';
 import 'package:strathvision/packs/placeholder_pack.dart';
 import 'package:strathvision/screens/analysis_panel.dart';
+import 'package:strathvision/screens/athlete_picker.dart';
 import 'package:strathvision/vision/athlete.dart';
 import 'package:strathvision/vision/athlete_choices.dart';
 import 'package:strathvision/vision/person_detector.dart';
@@ -202,5 +202,134 @@ void main() {
     final clip = Clip(clipId: 'c', path: '/p', displayName: 'd', addedAt: DateTime.utc(2026), athlete: const {'x': 0.5});
     expect(Clip.fromJson(clip.toJson()).athlete, {'x': 0.5});
     expect(Clip(clipId: 'c', path: '/p', displayName: 'd', addedAt: DateTime.utc(2026)).toJson(), isNot(contains('athlete')));
+  });
+
+  testWidgets('AthletePicker supports frame stepping, manual point fallback, and keyboard/semantic boxes', (tester) async {
+    final loadedFrames = <int>[];
+    AthleteChoice? result;
+    const clip = ClipSource(clipId: 'c1', path: '/clip.mov', durationMs: 2000, fps: 30);
+    final found = AthleteTrack(
+      track: const PoseTrack(fps: 30, frames: []),
+      target: null,
+      ambiguous: true,
+      orientationSure: true,
+      candidatesFrame: 15,
+      candidates: const [spectator, chopper],
+    );
+
+    tester.view.physicalSize = const Size(900, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: FilledButton(
+            key: const Key('open'),
+            onPressed: () async {
+              result = await showAthletePicker(
+                context,
+                clip: clip,
+                found: found,
+                asking: true,
+                load: (c, frame, turns) async {
+                  loadedFrames.add(frame);
+                  return PeopleFrame(
+                    rgba: Uint8List(40 * 80 * 4)..fillRange(0, 40 * 80 * 4, 128),
+                    width: 80,
+                    height: 40,
+                    // Frame 15 has two people; frame 30 has none (manual fallback).
+                    people: frame == 15 ? const [spectator, chopper] : const [],
+                  );
+                },
+              );
+            },
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byKey(const Key('open')));
+    await tester.pump();
+    await settle(tester);
+    await tester.pumpAndSettle();
+
+    expect(loadedFrames, [15]);
+    expect(find.byKey(const Key('athlete-box-0')), findsOneWidget);
+    expect(find.byKey(const Key('athlete-box-1')), findsOneWidget);
+    expect(find.bySemanticsLabel('Person 1 of 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Person 2 of 2'), findsOneWidget);
+
+    // Keyboard arrow cycling selects box 0 then box 1.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(find.text('Selected.'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(find.text('Selected.'), findsOneWidget);
+
+    // Step forward to frame 30 where detector finds nobody.
+    await tester.tap(find.byKey(const Key('athlete-frame-next')));
+    await tester.pump();
+    await settle(tester);
+    expect(loadedFrames, [15, 30]);
+    expect(find.text('Nobody found in this view.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('athlete-confirm'))).onPressed, isNull);
+
+    // Manual point fallback: tapping anywhere on the image enables confirm.
+    final image = tester.getRect(find.byKey(const Key('athlete-picker-image')));
+    await tester.tapAt(Offset(image.left + image.width * 0.4, image.top + image.height * 0.6));
+    await tester.pump();
+    expect(find.text('Manual point selected.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('athlete-confirm'))).onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const Key('athlete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(result, isA<FollowPerson>());
+    final target = (result! as FollowPerson).target;
+    expect(target.frame, 30);
+    expect(target.x, closeTo(0.4, 0.02));
+    expect(target.y, closeTo(0.6, 0.02));
+
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('AthletePicker recovers from load errors and fits 800x600 without overflow', (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    const clip = ClipSource(clipId: 'c1', path: '/clip.mov', durationMs: 2000, fps: 30);
+    const found = AthleteTrack(
+      track: PoseTrack(fps: 30, frames: []),
+      target: null,
+      ambiguous: false,
+      orientationSure: true,
+      candidatesFrame: 0,
+      candidates: [],
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AthletePicker(
+          clip: clip,
+          found: found,
+          load: (_, _, _) => Future<PeopleFrame?>.error(StateError('decode error')),
+        ),
+      ),
+    ));
+    await settle(tester);
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('This frame could not be shown.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
   });
 }

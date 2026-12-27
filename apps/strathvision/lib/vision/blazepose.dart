@@ -78,16 +78,37 @@ class BlazePose {
     final tensor = OrtValueTensor.createTensorWithDataList(
         input, [1, poseInputSize, poseInputSize, 3]);
     final run = OrtRunOptions();
+    List<OrtValue?> outs = const [];
     try {
-      final outs = await _session.runAsync(
+      outs = await _session.runAsync(
               run, {'input_1': tensor}, ['Identity', 'Identity_1', 'Identity_4']) ??
           const [];
       final values = [for (final o in outs) flattenOrt(o?.value)];
+      return BlazePoseOutput(values[0], values[1].first, values[2]);
+    } finally {
       for (final o in outs) {
         o?.release();
       }
+      tensor.release();
+      run.release();
+    }
+  }
+
+  /// Synchronous inference for use inside a dedicated CV worker isolate.
+  BlazePoseOutput inferSync(Float32List input) {
+    final tensor = OrtValueTensor.createTensorWithDataList(
+        input, [1, poseInputSize, poseInputSize, 3]);
+    final run = OrtRunOptions();
+    List<OrtValue?> outs = const [];
+    try {
+      outs = _session.run(
+          run, {'input_1': tensor}, ['Identity', 'Identity_1', 'Identity_4']);
+      final values = [for (final o in outs) flattenOrt(o?.value)];
       return BlazePoseOutput(values[0], values[1].first, values[2]);
     } finally {
+      for (final o in outs) {
+        o?.release();
+      }
       tensor.release();
       run.release();
     }

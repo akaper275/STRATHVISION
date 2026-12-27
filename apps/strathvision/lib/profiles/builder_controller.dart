@@ -8,6 +8,8 @@ import 'package:uuid/uuid.dart';
 import 'clip_probe.dart';
 import 'profile_export.dart';
 import 'profile_package.dart';
+import '../vision/athlete.dart';
+import '../vision/pose_service.dart';
 import '../vision/training_track.dart';
 import 'source_identity.dart';
 
@@ -75,8 +77,13 @@ class BuilderClip {
   final String displayName;
   ClipStatus status = ClipStatus.checking;
   ClipQuality? quality;
+  ClipSource? source;
+  AthleteTarget? athleteTarget;
+  AthleteTrack? pendingAthleteTrack;
+  ClipSource? pendingClipSource;
 
   bool get usable => quality?.usable ?? false;
+  bool get needsAthleteChoice => pendingAthleteTrack != null;
 }
 
 /// State for building one coach profile from reference clips.
@@ -90,7 +97,9 @@ class ProfileBuilderController extends ChangeNotifier {
     required this.install,
     this.fingerprint = sourceHash,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+    Map<String, AthleteTarget>? athleteTargets,
+  }) : _clock = clock ?? DateTime.now,
+       _athleteTargets = athleteTargets ?? {};
 
   final AnalysisPack pack;
   final ClipProber probe;
@@ -101,8 +110,11 @@ class ProfileBuilderController extends ChangeNotifier {
   final Future<String> Function(String) fingerprint;
   Future<void> _queue = Future.value();
   final Map<String, BuilderClip> _hashes = {};
+  final Map<String, AthleteTarget> _athleteTargets;
   final DateTime Function() _clock;
   static const _uuid = Uuid();
+
+  AthleteTarget? targetForClip(String path) => _athleteTargets[path];
 
   final List<BuilderClip> clips = [];
   String coachName = '';
@@ -145,6 +157,8 @@ class ProfileBuilderController extends ChangeNotifier {
   Future<void> _check(BuilderClip c) async {
     c.status = ClipStatus.checking;
     c.quality = null;
+    c.pendingAthleteTrack = null;
+    c.pendingClipSource = null;
     _invalidate();
     try {
       final hash = await fingerprint(c.path);
@@ -169,18 +183,26 @@ class ProfileBuilderController extends ChangeNotifier {
           'This file could not be opened as video.',
         );
       }
-      final quality = await evaluate(
-        ClipSource(
-          clipId: c.clipId,
-          path: c.path,
-          durationMs: info.durationMs,
-          fps: info.fps,
-        ),
-        c.displayName,
+      final source = ClipSource(
+        clipId: c.clipId,
+        path: c.path,
+        durationMs: info.durationMs,
+        fps: info.fps,
       );
+      c.source = source;
+      final quality = await evaluate(source, c.displayName);
       if (_disposed || !clips.contains(c)) return;
       c.quality = quality;
-
+    } on AthleteChoiceRequiredError catch (error) {
+      if (_disposed || !clips.contains(c)) return;
+      c.pendingAthleteTrack = error.found;
+      c.pendingClipSource = error.clip;
+      c.quality = ClipQuality(
+        clipId: c.clipId,
+        displayName: c.displayName,
+        usable: false,
+        reasons: [error.message],
+      );
     } catch (error) {
       c.quality = ClipQuality(
         clipId: c.clipId,
@@ -198,6 +220,25 @@ class ProfileBuilderController extends ChangeNotifier {
     }
   }
 
+  /// Sets or clears an inline athlete target for [c] and re-evaluates it
+  /// without discarding staged clips.
+  Future<void> chooseAthlete(BuilderClip c, AthleteTarget? target) {
+    final job = _queue.then((_) async {
+      if (!clips.contains(c) || _disposed) return;
+      if (target == null) {
+        _athleteTargets.remove(c.path);
+      } else {
+        _athleteTargets[c.path] = target;
+      }
+      c.athleteTarget = target;
+      c.pendingAthleteTrack = null;
+      _invalidate();
+      await _check(c);
+    });
+    _queue = job.catchError((Object _) {});
+    return job;
+  }
+
   Future<void> retryClip(BuilderClip c) {
     final job = _queue.then((_) async {
       if (!clips.contains(c) || c.usable || _disposed) return;
@@ -209,6 +250,7 @@ class ProfileBuilderController extends ChangeNotifier {
 
   void removeClip(BuilderClip c) {
     if (_hashes[c.hash] == c) _hashes.remove(c.hash);
+    _athleteTargets.remove(c.path);
     clips.remove(c);
     _invalidate();
   }

@@ -147,6 +147,17 @@ class WorkspaceController extends ChangeNotifier {
     return _project.marks.where((m) => m.clipId == id).toList();
   }
 
+  List<Annotation> annotationsFor(Stage s) {
+    final id = _stageClipId(s);
+    if (id == null) return const [];
+    final list = _project.annotations.where((a) => a.clipId == id).toList();
+    list.sort((a, b) {
+      final byTime = a.timeMs.compareTo(b.timeMs);
+      return byTime != 0 ? byTime : a.createdAt.compareTo(b.createdAt);
+    });
+    return list;
+  }
+
   double get splitFraction => _splitFraction;
   bool get controlsPinned => _controlsPinned;
   bool get zoomLinked => _zoomLinked;
@@ -778,6 +789,38 @@ class WorkspaceController extends ChangeNotifier {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> updateAnnotation(String annotationId, String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final idx = _project.annotations.indexWhere(
+      (a) => a.annotationId == annotationId,
+    );
+    if (idx < 0) return;
+    final updated = [
+      for (var i = 0; i < _project.annotations.length; i++)
+        if (i == idx)
+          _project.annotations[i].copyWith(text: trimmed)
+        else
+          _project.annotations[i],
+    ];
+    await _commit(_project.copyWith(annotations: updated), undoable: true);
+  }
+
+  Future<void> deleteAnnotation(String annotationId) async {
+    if (!_project.annotations.any((a) => a.annotationId == annotationId)) {
+      return;
+    }
+    await _commit(
+      _project.copyWith(
+        annotations: [
+          for (final a in _project.annotations)
+            if (a.annotationId != annotationId) a,
+        ],
+      ),
+      undoable: true,
     );
   }
 

@@ -608,11 +608,16 @@ String describeMetric(MetricDef m, {String Function(String phase)? phaseLabel}) 
     MetricKind.jointRange =>
       'How far the angle at the ${_jointLabel(m.joints[1])} ($joints) opens and closes during $phase.',
     MetricKind.implementInclination => switch (m.aggregate) {
-        Aggregate.start => 'Angle of the implement above horizontal as $phase begins.',
-        Aggregate.end => 'Angle of the implement above horizontal as $phase ends.',
-        Aggregate.min => 'Lowest angle of the implement above horizontal during $phase.',
-        Aggregate.max => 'Highest angle of the implement above horizontal during $phase.',
-        Aggregate.mean => 'Average angle of the implement above horizontal during $phase.',
+        Aggregate.start =>
+          'Angle of the implement above horizontal as $phase begins (estimated from the forearm and grip line, not tracked directly from the implement).',
+        Aggregate.end =>
+          'Angle of the implement above horizontal as $phase ends (estimated from the forearm and grip line, not tracked directly from the implement).',
+        Aggregate.min =>
+          'Lowest angle of the implement above horizontal during $phase (estimated from the forearm and grip line, not tracked directly from the implement).',
+        Aggregate.max =>
+          'Highest angle of the implement above horizontal during $phase (estimated from the forearm and grip line, not tracked directly from the implement).',
+        Aggregate.mean =>
+          'Average angle of the implement above horizontal during $phase (estimated from the forearm and grip line, not tracked directly from the implement).',
       },
     MetricKind.phaseDuration => 'How long $phase lasts.',
   };

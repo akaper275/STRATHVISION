@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:analysis_engine/analysis_engine.dart' show PhaseSpan;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:strathvision/data/database.dart';
 import 'package:strathvision/screens/review_tools.dart';
+import 'package:strathvision/screens/workspace_widgets.dart';
+import 'package:strathvision/vision/pose_math.dart';
 import 'package:strathvision/workspace/project.dart';
 import 'package:strathvision/workspace/review_geometry.dart';
 import 'package:strathvision/workspace/review_presentation.dart';
@@ -383,6 +386,211 @@ void main() {
     expect(drawing.points.first.y, closeTo(.3, .001));
     expect(drawing.points.last.x, closeTo(.2, .001));
     expect(drawing.points.last.y, closeTo(.7, .001));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
+  test(
+    'WorkspaceController annotationsFor, updateAnnotation, deleteAnnotation, and undo',
+    () async {
+      await controller.loadClip(Stage.a, a);
+      await controller.scrub(Stage.a, ms(1500));
+      await controller.annotate('late note');
+      await controller.scrub(Stage.a, ms(400));
+      await controller.annotate('early note');
+
+      final list = controller.annotationsFor(Stage.a);
+      expect(list.map((e) => e.text), ['early note', 'late note']);
+
+      // Empty updates or unknown IDs are no-ops.
+      await controller.updateAnnotation(list.first.annotationId, '   ');
+      await controller.updateAnnotation('missing-id', 'ignored');
+      expect(controller.annotationsFor(Stage.a).first.text, 'early note');
+
+      await controller.updateAnnotation(list.first.annotationId, 'edited note');
+      expect(controller.annotationsFor(Stage.a).first.text, 'edited note');
+
+      await controller.deleteAnnotation(list.last.annotationId);
+      expect(controller.annotationsFor(Stage.a).map((e) => e.text), [
+        'edited note',
+      ]);
+
+      await controller.undo();
+      expect(controller.annotationsFor(Stage.a).map((e) => e.text), [
+        'edited note',
+        'late note',
+      ]);
+    },
+  );
+
+  test('angle drawing helper measures vertex degrees accurately', () {
+    final projection = ReviewVideoProjection(
+      const Size(400, 400),
+      1.0,
+      const ReviewView(),
+      mirror: false,
+    );
+    final deg = measureDrawingAngleDegrees(
+      const [VideoPoint(.2, .2), VideoPoint(.2, .6), VideoPoint(.6, .6)],
+      projection,
+    );
+    expect(deg, closeTo(90.0, 1e-6));
+  });
+
+  testWidgets('ReviewStageVideo supports direct pinch zoom and reset pill', (
+    tester,
+  ) async {
+    controller.dispose();
+    await reference.dispose();
+    await subject.dispose();
+    controller = session(project, store: MemoryStore());
+    await controller.loadClip(Stage.a, a);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 400,
+            height: 300,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => ReviewStageVideo(
+                controller: controller,
+                stage: Stage.a,
+                tool: null,
+                onSelected: () {},
+                run: (operation) => unawaited(operation()),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final center = tester.getCenter(find.byType(ReviewStageVideo));
+    final g1 = await tester.startGesture(center - const Offset(30, 0));
+    final g2 = await tester.startGesture(center + const Offset(30, 0));
+    await g1.moveBy(const Offset(-45, 0));
+    await g2.moveBy(const Offset(45, 0));
+    await g1.up();
+    await g2.up();
+    await tester.pumpAndSettle();
+
+    expect(controller.viewFor(Stage.a).scale, greaterThan(1.5));
+    expect(find.byKey(const Key('reset-zoom-a')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('reset-zoom-a')));
+    await tester.pumpAndSettle();
+    expect(controller.viewFor(Stage.a).scale, 1.0);
+    expect(find.byKey(const Key('reset-zoom-a')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('ReviewStageVideo toggles skeleton and grip-proxy overlay', (
+    tester,
+  ) async {
+    controller.dispose();
+    await reference.dispose();
+    await subject.dispose();
+    controller = session(project, store: MemoryStore());
+    await controller.loadClip(Stage.a, a);
+    await controller.scrub(Stage.a, ms(1000));
+
+    final xy = List<double>.filled(66, 0);
+    // Nose (0), shoulders (11,12), elbows (13,14), wrists (15,16), hips (23,24)
+    void setPt(int idx, double x, double y) {
+      xy[idx * 2] = x;
+      xy[idx * 2 + 1] = y;
+    }
+
+    setPt(0, 320, 80);
+    setPt(11, 290, 140);
+    setPt(12, 350, 140);
+    setPt(13, 270, 200);
+    setPt(14, 370, 200);
+    setPt(15, 295, 240);
+    setPt(16, 345, 240);
+    setPt(23, 295, 260);
+    setPt(24, 345, 260);
+
+    final landmarks = [
+      PoseLandmarkFrame(frame: 30, xy: xy, width: 640, height: 360),
+    ];
+
+    Widget buildStage(bool showOverlay) => MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 400,
+          height: 300,
+          child: ReviewStageVideo(
+            controller: controller,
+            stage: Stage.a,
+            tool: null,
+            onSelected: () {},
+            run: (operation) => unawaited(operation()),
+            poseLandmarks: landmarks,
+            showPoseOverlay: showOverlay,
+            fps: 30,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildStage(false));
+    expect(find.byKey(const Key('pose-overlay-a')), findsNothing);
+
+    await tester.pumpWidget(buildStage(true));
+    expect(find.byKey(const Key('pose-overlay-a')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('Timeline renders note cues, phase spans, and dropout spans', (
+    tester,
+  ) async {
+    Duration? scrubbed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Timeline(
+            label: 'Reference',
+            position: const Duration(seconds: 5),
+            duration: const Duration(seconds: 10),
+            marks: const [],
+            annotations: [
+              Annotation(
+                annotationId: 'n1',
+                clipId: 'c1',
+                timeMs: 2500,
+                text: 'note',
+                createdAt: DateTime(2026),
+              ),
+            ],
+            phaseSpans: const {
+              'phase_1': PhaseSpan(startFrame: 30, endFrame: 90, confidence: 0.9),
+            },
+            dropoutSpans: const [(startFrame: 120, endFrame: 150)],
+            fps: 30,
+            onScrub: (d) => scrubbed = d,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('fine-scrub')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('fine-scrub')));
+    await tester.pumpAndSettle();
+
+    final slider = tester.getRect(find.byType(Slider));
+    await tester.tapAt(Offset(slider.right - 20, slider.center.dy));
+    await tester.pumpAndSettle();
+    expect(scrubbed, isNotNull);
+    expect(scrubbed!.inMilliseconds, lessThanOrEqualTo(7000));
+    expect(scrubbed!.inMilliseconds, greaterThan(5000));
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);
   });

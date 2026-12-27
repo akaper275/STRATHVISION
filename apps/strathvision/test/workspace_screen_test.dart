@@ -1,15 +1,37 @@
+import 'dart:async';
+
+import 'package:analysis_engine/analysis_engine.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:strathvision/analysis/analysis_controller.dart';
 import 'package:strathvision/data/database.dart';
 import 'package:strathvision/main.dart';
+import 'package:strathvision/packs/pack_registry.dart';
 import 'package:strathvision/packs/placeholder_pack.dart';
+import 'package:strathvision/screens/review_tools.dart';
+import 'package:strathvision/screens/workspace_route.dart';
 import 'package:strathvision/screens/workspace_screen.dart';
+import 'package:strathvision/screens/workspace_widgets.dart';
 import 'package:strathvision/workspace/project.dart';
+import 'package:strathvision/workspace/workspace_controller.dart';
 
 import 'support/fake_stage_player.dart';
+
+class _MemoryStore implements ProjectStore {
+  @override
+  Future<void> saveProject(Project project) async {}
+}
+
+class _VariableFpsPlayer extends FakeStagePlayer {
+  _VariableFpsPlayer(this._fps);
+  final double _fps;
+
+  @override
+  Future<double> frameRate() async => _fps;
+}
 
 /// Phase 2 acceptance through the real UI: load two clips, align, play locked
 /// at 0.25x, mark, leave, re-open — sync, rate, and marks are intact.
@@ -322,5 +344,325 @@ void main() {
     expect(project.annotations.single.text, 'early');
     expect(project.annotations.single.timeMs, 1200);
     await unmountApp(tester);
+  });
+
+  testWidgets('notes sheet views, jumps, edits, deletes, and updates live', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    clipQueue.add('/clips/one.mp4');
+    await tap(tester, 'open-workspace');
+    players[0].jumpTo(const Duration(milliseconds: 1200));
+    await tap(tester, 'quick-annotate');
+    await tester.enterText(
+      find.byKey(const Key('annotation-text')),
+      'first note',
+    );
+    await tap(tester, 'annotation-save');
+
+    players[0].jumpTo(const Duration(milliseconds: 3500));
+    await tap(tester, 'quick-annotate');
+    await tester.enterText(
+      find.byKey(const Key('annotation-text')),
+      'second note',
+    );
+    await tap(tester, 'annotation-save');
+
+    await tap(tester, 'quick-notes');
+    expect(find.byKey(const Key('notes-sheet')), findsOneWidget);
+    expect(find.text('first note'), findsOneWidget);
+    expect(find.text('second note'), findsOneWidget);
+
+    var row = (await db.select(db.projectRows).get()).single;
+    var project = Project.fromJson(
+      (await db.loadProject(row.projectId))!.toJson(),
+    );
+    final firstId = project.annotations
+        .firstWhere((a) => a.text == 'first note')
+        .annotationId;
+    final secondId = project.annotations
+        .firstWhere((a) => a.text == 'second note')
+        .annotationId;
+
+    // Edit updates the open sheet immediately via ListenableBuilder.
+    await tap(tester, 'edit-note-$firstId');
+    expect(find.text('first note'), findsWidgets);
+    await tester.enterText(
+      find.byKey(const Key('annotation-text')),
+      'updated note',
+    );
+    await tap(tester, 'annotation-save');
+    expect(find.text('updated note'), findsOneWidget);
+    expect(find.text('first note'), findsNothing);
+
+    // Delete removes immediately from the open sheet and persists.
+    await tap(tester, 'delete-note-$firstId');
+    expect(find.text('updated note'), findsNothing);
+
+    // Tap remaining note jumps playhead to 3500ms and closes the sheet.
+    players[0].jumpTo(Duration.zero);
+    await tap(tester, 'note-$secondId');
+    expect(find.byKey(const Key('notes-sheet')), findsNothing);
+    expect(players[0].position, const Duration(milliseconds: 3500));
+
+    row = (await db.select(db.projectRows).get()).single;
+    project = Project.fromJson(
+      (await db.loadProject(row.projectId))!.toJson(),
+    );
+    expect(project.annotations.single.text, 'second note');
+    await unmountApp(tester);
+  });
+
+  testWidgets('active-stage badge, quick tools, and fine scrub work cleanly', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    clipQueue.addAll(['/clips/a.mp4', '/clips/b.mp4']);
+    await tap(tester, 'open-workspace');
+    await tap(tester, 'load-B');
+
+    expect(find.byKey(const Key('active-badge-b')), findsOneWidget);
+    expect(find.byKey(const Key('active-badge-a')), findsNothing);
+    await tester.tap(find.byKey(const Key('stage-A')));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('active-badge-a')), findsOneWidget);
+    expect(find.byKey(const Key('active-badge-b')), findsNothing);
+
+    // Quick dock tools meet 48px minimum touch target.
+    for (final k in const [
+      'quick-draw',
+      'quick-zoom',
+      'quick-grade',
+      'quick-annotate',
+      'quick-notes',
+    ]) {
+      final size = tester.getSize(find.byKey(Key(k)));
+      expect(size.shortestSide, greaterThanOrEqualTo(48));
+    }
+
+    // Fine scrub restricts slider scrubbing to ±2s around the anchor.
+    players[0].jumpTo(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    await tap(tester, 'fine-scrub');
+    final slider = find.descendant(
+      of: find.byKey(const Key('timeline-A')),
+      matching: find.byType(Slider),
+    );
+    final box = tester.getRect(slider);
+    await tester.tapAt(Offset(box.right - 20, box.center.dy));
+    await tester.pumpAndSettle();
+    expect(players[0].position.inMilliseconds, lessThanOrEqualTo(12000));
+    expect(players[0].position.inMilliseconds, greaterThan(10000));
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'unconfirmed Just video Analyze and Grade a moment confirm in one step and show Provisional badge',
+    (tester) async {
+      final packs = await tester.runAsync(() => loadPacks(rootBundle));
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      var analyzed = 0;
+      await tester.pumpWidget(
+        StrathvisionApp(
+          db: db,
+          packs: packs!,
+          sourceSignature: (path) async => 'test:$path',
+          pickClip: () async => '/clips/just_video.mp4',
+          playerFactory: () {
+            final p = FakeStagePlayer();
+            players.add(p);
+            return p;
+          },
+          analysisRunner: (clip, patches, reference) {
+            analyzed++;
+            return AnalysisEngine(
+              pack: activePack(packs, 'timber/underhand').analysisPack,
+            ).analyzeDetailed(clip);
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Home starts in "Just video" mode (unconfirmed).
+      expect(find.text('Just video'), findsOneWidget);
+      await tap(tester, 'open-workspace');
+
+      // Analyze button is visible even before an event is confirmed.
+      expect(find.byKey(const Key('analyze')), findsOneWidget);
+      await tap(tester, 'analyze');
+
+      // Event chooser opens with Provisional badge on Springboard.
+      expect(find.byKey(const Key('provisional-badge')), findsOneWidget);
+      await tap(tester, 'review-event-timber/underhand');
+
+      // Choosing the event immediately runs analysis without a second tap.
+      expect(analyzed, 1);
+      expect(find.byKey(const Key('analysis-panel')), findsOneWidget);
+      await tap(tester, 'analysis-close');
+
+      // Leave and start a second unconfirmed "Just video" review to test Grade.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tap(tester, 'event-picker');
+      await tester.ensureVisible(find.text('Just video').last);
+      await tester.tap(find.text('Just video').last);
+      await tester.pumpAndSettle();
+      await tap(tester, 'open-workspace');
+
+      await tap(tester, 'review-tools');
+      await tap(tester, 'mark-mode');
+      await tap(tester, 'review-event-timber/underhand');
+
+      // Grading bar opens immediately in one step without re-opening menu.
+      expect(find.byKey(const Key('mark-green')), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('mixed-FPS stages pass per-clip FPS to ReviewStageVideo and Timeline', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final a = _VariableFpsPlayer(30);
+    final b = _VariableFpsPlayer(60);
+    final controller = WorkspaceController(
+      project: const Project(projectId: 'mix', name: 'Mixed FPS'),
+      store: _MemoryStore(),
+      playerA: a,
+      playerB: b,
+      attributes: placeholderPack.topAttributes,
+    );
+    await controller.loadClip(Stage.a, '/clips/fps30.mp4');
+    await controller.loadClip(Stage.b, '/clips/fps60.mp4');
+
+    final analysis = AnalysisController(
+      workspace: controller,
+      pack: placeholderPack.analysisPack,
+      run: (clip, patches, reference) => AnalysisEngine(
+        pack: placeholderPack.analysisPack,
+      ).analyzeDetailed(clip),
+    );
+    addTearDown(() async {
+      analysis.dispose();
+      controller.dispose();
+      await a.dispose();
+      await b.dispose();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceScreen(controller: controller, analysis: analysis),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Analyze Stage A (30 fps), then switch to Stage B (60 fps) and analyze.
+    controller.setActiveStage(Stage.a);
+    await analysis.analyze();
+    controller.setActiveStage(Stage.b);
+    await analysis.analyze();
+    await tester.pumpAndSettle();
+    await tap(tester, 'analysis-close');
+
+    // With Stage B (60 fps) active, Stage A video still receives 30 fps.
+    final stageAVideo = tester.widget<ReviewStageVideo>(
+      find.descendant(
+        of: find.byKey(const Key('stage-A')),
+        matching: find.byType(ReviewStageVideo),
+      ),
+    );
+    final stageBVideo = tester.widget<ReviewStageVideo>(
+      find.descendant(
+        of: find.byKey(const Key('stage-B')),
+        matching: find.byType(ReviewStageVideo),
+      ),
+    );
+    expect(stageAVideo.fps, 30);
+    expect(stageBVideo.fps, 60);
+
+    // Switch active stage to A (30 fps); Stage B video still keeps 60 fps.
+    controller.setActiveStage(Stage.a);
+    await tester.pumpAndSettle();
+    final stageBVideoAfter = tester.widget<ReviewStageVideo>(
+      find.descendant(
+        of: find.byKey(const Key('stage-B')),
+        matching: find.byType(ReviewStageVideo),
+      ),
+    );
+    expect(stageBVideoAfter.fps, 60);
+    expect(
+      tester.widget<Timeline>(find.byKey(const Key('timeline-A'))).fps,
+      30,
+    );
+
+    // Linked timeline uses Stage A's FPS (30) even when Stage B (60) is active.
+    await controller.setSyncPoint();
+    controller.setActiveStage(Stage.b);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Timeline>(find.byKey(const Key('timeline-linked'))).fps,
+      30,
+    );
+
+    await unmountApp(tester);
+  });
+
+  testWidgets('disposing WorkspaceRoute while _chooseEvent awaits _saving does not throw', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final packs = await tester.runAsync(() => loadPacks(rootBundle));
+    var allowDelayedSave = false;
+    Completer<String?>? saveGate;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceRoute(
+          db: db,
+          project: const Project(projectId: 'dispose-race', name: 'Race'),
+          pack: placeholderPack,
+          availablePacks: packs!,
+          initialClipPath: '/clips/race.mp4',
+          initialEventConfirmed: false,
+          playerFactory: FakeStagePlayer.new,
+          sourceSignature: (path) async {
+            if (allowDelayedSave) {
+              saveGate ??= Completer<String?>();
+              return saveGate!.future;
+            }
+            return 'sig:$path';
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Trigger a debounced save whose sourceSignature blocks on saveGate.
+    allowDelayedSave = true;
+    await tap(tester, 'step-forward');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(saveGate, isNotNull);
+
+    // Open event chooser and pick an event; _chooseEvent now awaits _saving.
+    await tap(tester, 'analyze');
+    await tap(tester, 'review-event-timber/underhand');
+
+    // Unmount/dispose the route while _saving is still in-flight.
+    await unmountApp(tester);
+
+    // Completing _saving after dispose must not call setState or leak errors.
+    saveGate!.complete('sig:/clips/race.mp4');
+    await tester.pump(Duration.zero);
+    expect(tester.takeException(), isNull);
   });
 }

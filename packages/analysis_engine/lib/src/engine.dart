@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'contracts.dart';
 import 'errors.dart';
 import 'features.dart';
@@ -36,13 +38,22 @@ class AnalysisDetail {
       this.features = const [],
       this.headBases = const {},
       this.strokes = 0,
-      this.usableStrokes = 0});
+      this.usableStrokes = 0,
+      this.strokeDetails = const [],
+      this.implementDropouts = const []});
   final AnalysisOutcome outcome;
 
   /// Per-stroke analysis: strokes found in the clip, and how many of them
   /// could be measured (0 and 0 when the clip is measured as one movement).
   final int strokes;
   final int usableStrokes;
+
+  /// Per-stroke breakdown when [AnalysisEngine.perStroke] is enabled.
+  final List<StrokeDetail> strokeDetails;
+
+  /// Frame spans where implement tracking confidence dropped below 0.5
+  /// or samples had gaps wider than `1.5 * medianDelta`.
+  final List<({int startFrame, int endFrame})> implementDropouts;
 
   /// The feature vector given to the heads (harness input).
   final List<double> features;
@@ -91,7 +102,11 @@ class AnalysisEngine {
   Future<AnalysisDetail> analyzeDetailed(ClipSource clip,
       {Map<String, double> reference = const {}}) async {
     if (perStroke) {
-      final strokes = await analyzeStrokes(clip, reference: reference);
+      final (strokes, imp) =
+          await _analyzeStrokesWithImplement(clip, reference: reference);
+      final dropouts = imp == null
+          ? const <({int startFrame, int endFrame})>[]
+          : _computeImplementDropouts(imp, clip.startFrame, clip.spanEnd);
       final good = [
         for (final s in strokes)
           if (s.usable && s.detail.outcome is AnalysisSuccess) s,
@@ -111,7 +126,9 @@ class AnalysisEngine {
               },
             )),
             const {},
-            strokes: strokes.length);
+            strokes: strokes.length,
+            strokeDetails: strokes,
+            implementDropouts: dropouts);
       }
       if (good.isNotEmpty) {
         final vectors = [for (final s in good) (s.detail.outcome as AnalysisSuccess).vector];
@@ -130,7 +147,9 @@ class AnalysisEngine {
               features: first.features,
               headBases: first.headBases,
               strokes: strokes.length,
-              usableStrokes: good.length);
+              usableStrokes: good.length,
+              strokeDetails: strokes,
+              implementDropouts: dropouts);
         }
       }
     }
@@ -166,8 +185,13 @@ class AnalysisEngine {
   /// Pose and implement are estimated once. A clip whose body cannot be
   /// tracked at all returns an empty list.
   Future<List<StrokeDetail>> analyzeStrokes(ClipSource clip,
+      {Map<String, double> reference = const {}}) async =>
+      (await _analyzeStrokesWithImplement(clip, reference: reference)).$1;
+
+  Future<(List<StrokeDetail>, ImplementTrack?)> _analyzeStrokesWithImplement(
+      ClipSource clip,
       {Map<String, double> reference = const {}}) async {
-    if (clip.durationMs <= 0 || clip.fps <= 0) return const [];
+    if (clip.durationMs <= 0 || clip.fps <= 0) return (const <StrokeDetail>[], null);
     final track = await pose.estimate(clip);
     final imp = await implement.track(clip, track);
     final spans = switch (pack.strokeSignal) {
@@ -189,7 +213,8 @@ class AnalysisEngine {
       try {
         detail = _spanDetail(span, track, imp, reference, poseConf);
       } on AnalysisError catch (e) {
-        detail = AnalysisDetail(AnalysisFailure(e), const {});
+        detail = AnalysisDetail(AnalysisFailure(e), const {},
+            implementDropouts: _computeImplementDropouts(imp, start, end));
       }
       out.add(StrokeDetail(
         clipId: clip.clipId,
@@ -203,7 +228,7 @@ class AnalysisEngine {
         pack: pack,
       ));
     }
-    return out;
+    return (out, imp);
   }
 
   /// Phases → metrics → features → heads for [clip]'s span, given the
@@ -262,7 +287,65 @@ class AnalysisEngine {
       },
           implementConfidence: _r(trackConf),
           features: features,
-          headBases: bases);
+          headBases: bases,
+          implementDropouts:
+              _computeImplementDropouts(imp, clip.startFrame, clip.spanEnd));
+  }
+
+  static List<({int startFrame, int endFrame})> _computeImplementDropouts(
+      ImplementTrack imp, int startFrame, int endFrame) {
+    if (endFrame < startFrame) return const [];
+    final inSpan = [
+      for (final f in imp.frames)
+        if (f.frame >= startFrame && f.frame <= endFrame) f,
+    ];
+    if (inSpan.isEmpty) {
+      return [(startFrame: startFrame, endFrame: endFrame)];
+    }
+    final deltas = <int>[
+      for (var i = 1; i < imp.frames.length; i++)
+        if (imp.frames[i].frame > imp.frames[i - 1].frame)
+          imp.frames[i].frame - imp.frames[i - 1].frame,
+    ]..sort();
+    final medianDelta = deltas.isEmpty ? 1 : deltas[deltas.length ~/ 2];
+    final gapThreshold = math.max(1, medianDelta) * 1.5;
+
+    final dropouts = <({int startFrame, int endFrame})>[];
+    int? openStart;
+    int? openEnd;
+
+    if (inSpan.first.frame - startFrame > gapThreshold) {
+      openStart = startFrame;
+      openEnd = inSpan.first.frame - 1;
+    }
+
+    for (var i = 0; i < inSpan.length; i++) {
+      final f = inSpan[i];
+      if (i > 0) {
+        final prev = inSpan[i - 1];
+        if (f.frame - prev.frame > gapThreshold) {
+          openStart ??= prev.frame + 1;
+          openEnd = f.frame - 1;
+        }
+      }
+      if (f.confidence < 0.5) {
+        openStart ??= f.frame;
+        openEnd = f.frame;
+      } else if (openStart != null) {
+        dropouts.add((startFrame: openStart, endFrame: openEnd!));
+        openStart = null;
+        openEnd = null;
+      }
+    }
+
+    if (endFrame - inSpan.last.frame > gapThreshold) {
+      openStart ??= inSpan.last.frame + 1;
+      openEnd = endFrame;
+    }
+    if (openStart != null) {
+      dropouts.add((startFrame: openStart, endFrame: openEnd!));
+    }
+    return dropouts;
   }
 
   static double _phasePoseConfidence(PoseTrack track, PhaseSpan span) {

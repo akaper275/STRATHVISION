@@ -8,9 +8,32 @@ import 'pose_service.dart';
 
 typedef TrainingTrackLoader = Future<AthleteTrack> Function(ClipSource clip);
 
+/// Raised when tracking could not uniquely identify the athlete or clip
+/// orientation, carrying the clip and partial track so the UI can open the
+/// athlete picker inline without losing staged clips.
+class AthleteChoiceRequiredError extends AnalysisError {
+  AthleteChoiceRequiredError(this.clip, this.found, String message)
+      : super(ErrorCode.lowPoseConfidence, message);
+
+  final ClipSource clip;
+  final AthleteTrack found;
+}
+
 /// Reuse explicit choices made in a review; never silently choose between
-/// conflicting reviews of the same file.
-TrainingTrackLoader reviewedTrainingTrack(AppDatabase db) => (clip) async {
+/// conflicting reviews of the same file. An inline [overrideTarget] takes
+/// precedence over saved review choices.
+TrainingTrackLoader reviewedTrainingTrack(
+  AppDatabase db, {
+  AthleteTarget? Function(ClipSource clip)? overrideTarget,
+}) => (clip) async {
+  final override = overrideTarget?.call(clip);
+  if (override != null) {
+    return PoseService.instance.trackAthlete(
+      clip,
+      sourceKey: clip.clipId,
+      target: override,
+    );
+  }
   final choices = <String, AthleteTarget>{};
   for (final project in await db.allProjects()) {
     for (final c in project.clips) {
@@ -42,9 +65,10 @@ Future<PoseTrack> trainingTrack(
           (c) =>
               PoseService.instance.trackAthlete(c, sourceKey: c.clipId))(clip);
   if (found.ambiguous || !found.orientationSure || found.target == null) {
-    throw AnalysisError(
-      ErrorCode.lowPoseConfidence,
-      'Choose the athlete in a review of this clip, then retry.',
+    throw AthleteChoiceRequiredError(
+      clip,
+      found,
+      'Choose the athlete in this clip, then retry.',
     );
   }
   if (found.track.frames.isEmpty) {

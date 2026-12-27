@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:analysis_engine/analysis_engine.dart'
+    show AnalysisSuccess, PhaseSpan;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../analysis/analysis_controller.dart';
+import '../design/sv_theme.dart';
 import '../media/picked_video.dart';
 import '../packs/placeholder_pack.dart';
 import '../workspace/project.dart';
@@ -52,18 +55,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   AnalysisController? get a => widget.analysis;
   final _focus = FocusNode(debugLabel: 'review');
   static const _dividerHeight = 2.0;
-  static final _chromeTheme = ThemeData(
-    brightness: Brightness.dark,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFFAAC7FF),
-      brightness: Brightness.dark,
-    ),
-  );
+  static final _chromeTheme = () {
+    final base = SvTheme.dark();
+    return base.copyWith(
+      colorScheme: base.colorScheme.copyWith(
+        surface: const Color(0xEB151A21),
+        onSurface: SvColors.white,
+      ),
+    );
+  }();
   bool _modal = false, _busy = false;
   String? _error;
   bool _chromeHidden = false, _wasPlaying = false, _keyboardFocus = false;
   bool _marking = false, _drawing = false, _loopEditing = false;
   bool _aligning = false, _fineOffset = false;
+  bool _pendingAnalyzeAfterEvent = false, _pendingMarkAfterEvent = false;
   Stage? _inspection;
   Stage _alignmentStage = Stage.a;
   ReviewTool? _tool;
@@ -99,6 +105,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       oldWidget.controller.removeListener(_playbackChanged);
       c.addListener(_playbackChanged);
       _playbackChanged();
+    }
+    if (_pendingAnalyzeAfterEvent &&
+        widget.eventConfirmed &&
+        widget.analysis != null) {
+      _pendingAnalyzeAfterEvent = false;
+      unawaited(_requestAnalysis());
+    }
+    if (_pendingMarkAfterEvent && widget.eventConfirmed) {
+      _pendingMarkAfterEvent = false;
+      setState(() {
+        _marking = true;
+        _drawing = false;
+        _tool = null;
+        _loopEditing = false;
+      });
+      unawaited(_run(c.pause));
     }
   }
 
@@ -193,17 +215,57 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _modal = false;
     }
   });
-  Future<void> _mark(MarkLabel label) => _run(() async {
+  Future<void> _confirmEventAndAnalyze() async {
+    final choose = widget.onChooseEvent;
+    if (choose == null) return;
+    _pendingAnalyzeAfterEvent = true;
+    _modal = true;
+    try {
+      await _run(choose);
+    } finally {
+      _modal = false;
+    }
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.eventConfirmed) {
+          _pendingAnalyzeAfterEvent = false;
+        }
+      });
+    }
+  }
+
+  Future<void> _confirmEventAndMark() async {
+    final choose = widget.onChooseEvent;
+    if (choose == null) return;
+    _pendingMarkAfterEvent = true;
+    _modal = true;
+    try {
+      await _run(choose);
+    } finally {
+      _modal = false;
+    }
+    if (mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.eventConfirmed) {
+          _pendingMarkAfterEvent = false;
+        }
+      });
+    }
+  }
+
+  Future<void> _mark(MarkLabel label) {
     if (!widget.eventConfirmed) {
-      await widget.onChooseEvent?.call();
-      return;
+      return _confirmEventAndMark();
     }
-    await c.pause();
-    if (!await c.settleFrames()) {
-      throw StateError('Wait for the displayed frame.');
-    }
-    await c.mark(label);
-  });
+    return _run(() async {
+      await c.pause();
+      if (!await c.settleFrames()) {
+        throw StateError('Wait for the displayed frame.');
+      }
+      await c.mark(label);
+    });
+  }
+
   Future<void> _annotate() => _run(() async {
     await c.pause();
     if (!await c.settleFrames()) {
@@ -222,6 +284,56 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     if (mounted) _focus.requestFocus();
   });
+
+  Future<void> _openNotesSheet() async {
+    _reveal();
+    if (c.playing) await _run(c.pause);
+    if (!mounted) return;
+    _modal = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (sheetContext) => _NotesSheet(
+          controller: c,
+          onJump: (stage, position) {
+            Navigator.pop(sheetContext);
+            _scrub(stage, position);
+          },
+          onAdd: () async {
+            await c.pause();
+            if (!sheetContext.mounted) return;
+            final text = await showDialog<String>(
+              context: sheetContext,
+              builder: (_) => const AnnotationDialog(),
+            );
+            if (text != null) await c.annotate(text);
+          },
+          onEdit: (note) async {
+            if (!sheetContext.mounted) return;
+            final text = await showDialog<String>(
+              context: sheetContext,
+              builder: (_) => AnnotationDialog(
+                initialText: note.text,
+                title: 'Edit note',
+              ),
+            );
+            if (text != null) {
+              await c.updateAnnotation(note.annotationId, text);
+            }
+          },
+          onDelete: (note) => c.deleteAnnotation(note.annotationId),
+        ),
+      );
+    } finally {
+      _modal = false;
+    }
+    if (mounted) {
+      _focus.requestFocus();
+      _scheduleWatch();
+    }
+  }
 
   /// Inference never holds the transport's short-operation lock.
   Future<void> _requestAnalysis() async {
@@ -283,13 +395,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _shortcut(c.undo),
     const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): () =>
         _shortcut(c.undo),
-    if (a != null)
+    if (a != null || widget.onChooseEvent != null)
       const SingleActivator(LogicalKeyboardKey.keyA): () {
-        if (_shortcutsAllowed) unawaited(_requestAnalysis());
+        if (_shortcutsAllowed) {
+          if (a == null || !widget.eventConfirmed) {
+            unawaited(_confirmEventAndAnalyze());
+          } else {
+            unawaited(_requestAnalysis());
+          }
+        }
       },
   };
 
   void _markShortcut(MarkLabel label) {
+    if (!widget.eventConfirmed) {
+      unawaited(_confirmEventAndMark());
+      return;
+    }
     setState(() => _marking = true);
     unawaited(_mark(label));
   }
@@ -578,15 +700,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                           _load(c.clipOn(Stage.a) == null ? Stage.a : Stage.b),
                 icon: const Icon(Icons.video_library_outlined),
               ),
-            if (a != null && c.clipOn(c.activeStage) != null)
+            if (c.clipOn(c.activeStage) != null &&
+                (a != null || widget.onChooseEvent != null))
               IconButton(
                 key: const Key('analyze'),
-                tooltip: a!.running
+                tooltip: a?.running == true
                     ? 'Analyzing'
-                    : a!.result == null
+                    : !widget.eventConfirmed
+                    ? 'Choose event and analyze'
+                    : a?.result == null
                     ? 'Analyze'
                     : 'Analyze again',
-                onPressed: a!.running ? null : _requestAnalysis,
+                onPressed: a?.running == true
+                    ? null
+                    : () {
+                        if (a == null || !widget.eventConfirmed) {
+                          unawaited(_confirmEventAndAnalyze());
+                        } else {
+                          unawaited(_requestAnalysis());
+                        }
+                      },
                 icon: const Icon(Icons.insights),
               ),
           ],
@@ -699,6 +832,84 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       icon: Icon(c.locked ? Icons.link : Icons.link_off),
                     ),
                 _toolsMenu(),
+                IconButton(
+                  key: const Key('quick-draw'),
+                  tooltip: _drawing ? 'Close drawing' : 'Draw',
+                  isSelected: _drawing,
+                  style: _drawing
+                      ? IconButton.styleFrom(
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: 0.2),
+                        )
+                      : null,
+                  onPressed: _busy ? null : _toggleDrawing,
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    color: _drawing
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('quick-zoom'),
+                  tooltip:
+                      _tool == ReviewTool.zoom ? 'Close framing' : 'Zoom and pan',
+                  isSelected: _tool == ReviewTool.zoom,
+                  style: _tool == ReviewTool.zoom
+                      ? IconButton.styleFrom(
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: 0.2),
+                        )
+                      : null,
+                  onPressed: _busy ? null : _toggleZoom,
+                  icon: Icon(
+                    Icons.zoom_in,
+                    color: _tool == ReviewTool.zoom
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('quick-grade'),
+                  tooltip: _marking && widget.eventConfirmed
+                      ? 'Close grading'
+                      : 'Grade a moment',
+                  isSelected: _marking && widget.eventConfirmed,
+                  style: _marking && widget.eventConfirmed
+                      ? IconButton.styleFrom(
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: 0.2),
+                        )
+                      : null,
+                  onPressed: _busy ? null : _toggleMarking,
+                  icon: Icon(
+                    Icons.fact_check_outlined,
+                    color: _marking && widget.eventConfirmed
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('quick-annotate'),
+                  tooltip: 'Note at this moment',
+                  onPressed: _busy ? null : () => unawaited(_annotate()),
+                  icon: const Icon(Icons.sticky_note_2_outlined),
+                ),
+                IconButton(
+                  key: const Key('quick-notes'),
+                  tooltip: c.project.annotations.isEmpty
+                      ? 'Notes'
+                      : 'Notes (${c.project.annotations.length})',
+                  onPressed: _busy ? null : () => unawaited(_openNotesSheet()),
+                  icon: Badge.count(
+                    count: c.project.annotations.length,
+                    isLabelVisible: c.project.annotations.isNotEmpty,
+                    child: const Icon(Icons.speaker_notes_outlined),
+                  ),
+                ),
                 if (!c.playing) ...[
                   IconButton(
                     key: const Key('step-back'),
@@ -735,6 +946,39 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _menuClosed() {
     _modal = false;
     _scheduleWatch();
+  }
+
+  void _toggleDrawing() {
+    setState(() {
+      _drawing = !_drawing;
+      _marking = false;
+      _loopEditing = false;
+      _tool = null;
+    });
+    if (_drawing) unawaited(_run(c.pause));
+  }
+
+  void _toggleZoom() {
+    setState(() {
+      _tool = _tool == ReviewTool.zoom ? null : ReviewTool.zoom;
+      _drawing = false;
+      _marking = false;
+      _loopEditing = false;
+    });
+  }
+
+  void _toggleMarking() {
+    if (!widget.eventConfirmed) {
+      unawaited(_confirmEventAndMark());
+      return;
+    }
+    setState(() {
+      _marking = !_marking;
+      _drawing = false;
+      _tool = null;
+      _loopEditing = false;
+    });
+    if (_marking) unawaited(_run(c.pause));
   }
 
   Widget _toolsMenu() => PopupMenuButton<String>(
@@ -781,35 +1025,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           _inspect(Stage.b);
         case 'annotate':
           unawaited(_annotate());
+        case 'notes-list':
+          unawaited(_openNotesSheet());
         case 'mark-mode':
-          if (!widget.eventConfirmed) {
-            if (widget.onChooseEvent != null) {
-              unawaited(_run(widget.onChooseEvent!));
-            }
-          } else {
-            setState(() {
-              _marking = !_marking;
-              _drawing = false;
-              _tool = null;
-              _loopEditing = false;
-            });
-            if (_marking) unawaited(_run(c.pause));
-          }
+          _toggleMarking();
         case 'pencil':
-          setState(() {
-            _drawing = !_drawing;
-            _marking = false;
-            _loopEditing = false;
-            _tool = null;
-          });
-          if (_drawing) unawaited(_run(c.pause));
+          _toggleDrawing();
         case 'zoom-view':
-          setState(() {
-            _tool = _tool == ReviewTool.zoom ? null : ReviewTool.zoom;
-            _drawing = false;
-            _marking = false;
-            _loopEditing = false;
-          });
+          _toggleZoom();
         case 'loop-edit':
           setState(() {
             _loopEditing = !_loopEditing;
@@ -823,7 +1046,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           unawaited(_run(c.undo));
         case 'review-event':
           if (widget.onChooseEvent != null) {
-            unawaited(_run(widget.onChooseEvent!));
+            unawaited(_run(() async {
+              _modal = true;
+              try {
+                await widget.onChooseEvent!();
+              } finally {
+                _modal = false;
+              }
+            }));
           }
       }
       _scheduleWatch();
@@ -856,6 +1086,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         Icons.fact_check_outlined,
       ),
       _menu('annotate', 'Note at this moment', Icons.sticky_note_2_outlined),
+      _menu(
+        'notes-list',
+        c.project.annotations.isEmpty
+            ? 'Notes'
+            : 'Notes (${c.project.annotations.length})',
+        Icons.speaker_notes_outlined,
+      ),
       _menu('undo', 'Undo (Ctrl+Z)', Icons.undo, enabled: c.canUndo),
       _menu(
         'pin-controls',
@@ -995,6 +1232,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  Map<String, PhaseSpan> _phaseSpansFor(Stage stage) {
+    final clipId = c.clipOn(stage)?.clipId;
+    final outcome = a?.analysisFor(clipId)?.outcome;
+    return switch (outcome) {
+      AnalysisSuccess(:final vector) => vector.phases,
+      _ => const {},
+    };
+  }
+
+  List<({int startFrame, int endFrame})> _dropoutSpansFor(Stage stage) {
+    final clipId = c.clipOn(stage)?.clipId;
+    return a?.analysisFor(clipId)?.implementDropouts ?? const [];
+  }
+
   Widget _timeline(Stage stage, {bool showLabel = true}) {
     final player = c.player(stage);
     return Timeline(
@@ -1004,6 +1255,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       position: player.position,
       duration: player.duration,
       marks: c.marksFor(stage),
+      annotations: c.annotationsFor(stage),
+      phaseSpans: _phaseSpansFor(stage),
+      dropoutSpans: _dropoutSpansFor(stage),
+      fps: a?.fpsFor(c.clipOn(stage)?.clipId) ?? 30,
       onScrub: (position) => _scrub(stage, position),
     );
   }
@@ -1038,6 +1293,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           marks: c.marksFor(Stage.a),
           secondaryMarks: c.marksFor(Stage.b),
           secondaryOffset: offset,
+          annotations: c.annotationsFor(Stage.a),
+          secondaryAnnotations: c.annotationsFor(Stage.b),
+          phaseSpans: _phaseSpansFor(Stage.a),
+          dropoutSpans: _dropoutSpansFor(Stage.a),
+          fps: a?.fpsFor(c.clipOn(Stage.a)?.clipId) ?? 30,
           onScrub: (position) {
             final stage = c.activeStage;
             _scrub(stage, stage == Stage.a ? position : position + offset);
@@ -1223,6 +1483,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     tool: _tool,
                     onSelected: () => _showStage(stage),
                     run: _run,
+                    poseLandmarks:
+                        a?.landmarksFor(c.clipOn(stage)?.clipId ?? '') ??
+                        const [],
+                    showPoseOverlay: a?.showPoseOverlay ?? false,
+                    fps: a?.fpsFor(c.clipOn(stage)?.clipId) ?? 30,
                   ),
                 ),
               ),
@@ -1263,4 +1528,150 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     await _run(() => c.setSplitFraction(fraction));
     if (mounted) setState(() => _splitPreview = null);
   }
+}
+
+class _NotesSheet extends StatelessWidget {
+  const _NotesSheet({
+    required this.controller,
+    required this.onJump,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final WorkspaceController controller;
+  final void Function(Stage stage, Duration position) onJump;
+  final Future<void> Function() onAdd;
+  final Future<void> Function(Annotation note) onEdit;
+  final Future<void> Function(Annotation note) onDelete;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final c = controller;
+      final twoClips = c.hasBothClips;
+      final entries = <({Stage stage, Annotation note})>[
+        if (twoClips) ...[
+          for (final n in c.annotationsFor(Stage.a)) (stage: Stage.a, note: n),
+          for (final n in c.annotationsFor(Stage.b)) (stage: Stage.b, note: n),
+        ] else ...[
+          for (final n in c.annotationsFor(
+            c.clipOn(c.activeStage) != null
+                ? c.activeStage
+                : (c.clipOn(Stage.a) != null ? Stage.a : Stage.b),
+          ))
+            (
+              stage: c.clipOn(c.activeStage) != null
+                  ? c.activeStage
+                  : (c.clipOn(Stage.a) != null ? Stage.a : Stage.b),
+              note: n,
+            ),
+        ],
+      ]..sort((a, b) {
+          final byTime = a.note.timeMs.compareTo(b.note.timeMs);
+          return byTime != 0
+              ? byTime
+              : a.note.createdAt.compareTo(b.note.createdAt);
+        });
+
+      final theme = Theme.of(context);
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            key: const Key('notes-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Notes', style: theme.textTheme.titleLarge),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const Key('notes-add-here'),
+                    onPressed: () => unawaited(onAdd()),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add note here'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (entries.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No notes on this clip yet.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: entries.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final entry = entries[index];
+                      final note = entry.note;
+                      final time = Duration(milliseconds: note.timeMs);
+                      return ListTile(
+                        key: Key('note-${note.annotationId}'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Row(
+                          children: [
+                            Text(
+                              formatTime(time),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.primary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            if (twoClips) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                stageName(entry.stage),
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ],
+                        ),
+                        subtitle: Text(note.text),
+                        onTap: () => onJump(entry.stage, time),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: Key('edit-note-${note.annotationId}'),
+                              tooltip: 'Edit note',
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: () => unawaited(onEdit(note)),
+                            ),
+                            IconButton(
+                              key: Key('delete-note-${note.annotationId}'),
+                              tooltip: 'Delete note',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => unawaited(onDelete(note)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }

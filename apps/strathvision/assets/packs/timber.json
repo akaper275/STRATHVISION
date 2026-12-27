@@ -492,6 +492,7 @@
     {
       "event_id": "springboard",
       "label": "Springboard",
+      "provisional": true,
       "metric_schema_version": "timber-springboard-1",
       "phases": [
         "setup",

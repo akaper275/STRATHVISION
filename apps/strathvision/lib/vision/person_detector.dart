@@ -137,15 +137,38 @@ class PersonDetector {
     final tensor = OrtValueTensor.createTensorWithDataList(
         input, [1, 3, detectorInputSize, detectorInputSize]);
     final run = OrtRunOptions();
+    List<OrtValue?> outs = const [];
     try {
-      final outs = await _session.runAsync(run, {'images': tensor}, ['output']) ?? const [];
+      outs = await _session.runAsync(run, {'images': tensor}, ['output']) ?? const [];
       final raw = tensorFloats(outs.first!, 3549 * 85);
-      for (final o in outs) {
-        o?.release();
-      }
       final view = FrameView(frame.width, frame.height, quarterTurns);
       return decodePersons(raw, ratio, view.viewWidth, view.viewHeight, threshold: threshold);
     } finally {
+      for (final o in outs) {
+        o?.release();
+      }
+      tensor.release();
+      run.release();
+    }
+  }
+
+  /// Synchronous detection for use inside a dedicated CV worker isolate.
+  List<PersonBox> detectSync(VideoFrame frame, {int quarterTurns = 0, double threshold = 0.4}) {
+    final (input, ratio) = detectorInput(frame.bgra, frame.width, frame.height,
+        stride: frame.stride, quarterTurns: quarterTurns);
+    final tensor = OrtValueTensor.createTensorWithDataList(
+        input, [1, 3, detectorInputSize, detectorInputSize]);
+    final run = OrtRunOptions();
+    List<OrtValue?> outs = const [];
+    try {
+      outs = _session.run(run, {'images': tensor}, ['output']);
+      final raw = tensorFloats(outs.first!, 3549 * 85);
+      final view = FrameView(frame.width, frame.height, quarterTurns);
+      return decodePersons(raw, ratio, view.viewWidth, view.viewHeight, threshold: threshold);
+    } finally {
+      for (final o in outs) {
+        o?.release();
+      }
       tensor.release();
       run.release();
     }
