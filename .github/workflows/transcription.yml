@@ -2,7 +2,7 @@ name: local transcription
 on:
   workflow_dispatch:
   push:
-    branches: [implementation]
+    branches: [main]
     paths:
       - '.github/workflows/transcription.yml'
       - 'tools/transcription/**'
